@@ -1078,9 +1078,9 @@ async function cropBookPanel() {
 }
 
 // ───────── 하루 놀이 시간 ─────────
-// 하루에 1시간 놀 수 있어요. 50분이 지나면 저녁, 1시간이 되면 밤이 돼서 집에 가서 잠을 자요.
+// 하루에 30분 놀 수 있어요. 20분이 지나면 저녁, 30분이 되면 밤이 돼서 집에 가서 잠을 자요. 남은 시간은 메뉴에서 봐요.
 // 놀이 시간은 저장(이어하기)과 따로 기억해서, 새로 시작해도 그날 놀이 시간은 그대로예요.
-const PLAY_KEY = "quiz-village-play", PLAY_LIMIT = 60 * 60, DUSK = 10 * 60;
+const PLAY_KEY = "quiz-village-play", PLAY_LIMIT = 30 * 60, DUSK = 10 * 60;
 const today = () => new Date().toDateString();
 let play = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(PLAY_KEY)); } catch (e) { } return v && v.day === today() && typeof v.sec === "number" ? { extra: 0, ...v } : { day: today(), sec: 0, extra: 0 }; })();
 let playSaveT = 0, clockT = -9, duskShown = false, nightShown = false, byeOn = false;
@@ -1604,7 +1604,7 @@ async function menu() {
     const M = [["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "📊", "퀴즈 기록", "어떤 퀴즈를 잘 풀었을까?"],
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
-    i = await grid("메뉴", "💰 " + won(S.coin), M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
+    i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
     if (i < 0) return;
     const id = M[i][0];
     if (id === "bag" && await bag()) return;
@@ -1760,7 +1760,7 @@ async function title() {
   Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]); const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
   if (S.room && Net.ready && Net.room !== S.room) joinRoom(S.room); updateEmoteBtn(); // 지난번 방에 다시 들어간다
   sparks = []; for (let i = 0; i < 6; i++) addSpark();
-  ["#hud", "#keys", "#pad", "#clock"].forEach(s => $(s).classList.remove("hide")); hud(); save(); clockT = -9;
+  ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.remove("hide")); hud(); save(); // 남은 시간은 메뉴에서만 보여요
   if (first) run(() => say("촌장님", `${ME.call}, 퀴즈마을에 온 걸 환영한다!`, "문 위에 ? 가 떠 있는 집에 들어가 보렴.\n안에 있는 친구에게 " + ui("Space 키를", "노란 말하기 버튼을") + " 누르면 퀴즈를 낼 거야.", "퀴즈를 맞히면 용돈이 생긴단다!\n장난감, 모자, 귀여운 펫까지 살 수 있지.", `참, ${ME.nick}네 집 돼지저금통도 매일 열어 보렴.\n그럼 즐거운 모험이 되길!`));
 }
 requestAnimationFrame(frame);
