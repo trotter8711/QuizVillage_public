@@ -27,7 +27,10 @@
   #hud .gold { color:var(--gold); }
   #exp { width:5.5rem; height:.6rem; background:#0d1430; border:.12rem solid #fff; }
   #exp i { display:block; height:100%; width:0; background:#6fe07a; }
-  #keys { position:fixed; right:1rem; top:1rem; padding:.4rem .8rem; font-size:.85rem; line-height:1.6; cursor:pointer; }
+  #clock { position:fixed; right:1rem; top:1rem; padding:.2rem .7rem; font-size:.85rem; z-index:2; white-space:nowrap; }
+  #clock.dusk { color:#ffcf8a; }
+  .touch #clock { right:calc(10px + env(safe-area-inset-right)); top:calc(10px + env(safe-area-inset-top)); }
+  #keys { position:fixed; right:1rem; top:3.3rem; padding:.4rem .8rem; font-size:.85rem; line-height:1.6; cursor:pointer; }
   #hint { position:fixed; transform:translate(-50%,-100%); padding:.2rem .6rem; font-size:.95rem; white-space:nowrap; pointer-events:none; }
   #hint b { color:var(--gold); }
   #labels { position:fixed; inset:0; overflow:hidden; pointer-events:none; contain:strict; }
@@ -110,6 +113,13 @@
   #title h1 { font-size:4.4rem; color:#fff; letter-spacing:.1em; text-align:center; line-height:1.15;
               text-shadow:.22rem 0 #27408b,-.22rem 0 #27408b,0 .22rem #27408b,0 -.22rem #27408b,.3rem .45rem #10131c; }
   #title h1 em { font-style:normal; color:var(--gold); }
+  #title.bye { background:#0b1233; gap:1rem; justify-content:center; }
+  #title.bye h1 { font-size:2.6rem; letter-spacing:.04em; }
+  #title.bye canvas { width:min(92vw, 128vh, 60rem); image-rendering:pixelated; border:.2rem solid #fff; border-radius:.4rem; }
+  #title.bye p { padding:.6rem 1.4rem; text-align:center; white-space:pre-line; line-height:1.55; font-size:1.1rem; }
+  #title.bye .opts { min-height:2.5rem; }
+  #title.bye .adult { font-size:.8rem; opacity:.55; padding:.3rem .8rem; }
+  @media (max-height:500px) { #title.bye { gap:.4rem; } #title.bye h1 { font-size:1.6rem; } #title.bye canvas { width:min(70vw, 105vh); } #title.bye p { font-size:.9rem; padding:.3rem 1rem; } }
   #title .box { padding:1.2rem 1.6rem; min-width:22rem; max-width:94vw; }
   #title .box p { margin-bottom:.9rem; font-size:1.2rem; text-align:center; }
   #title .opts { justify-content:center; margin:0; }
@@ -179,6 +189,7 @@
   <span id="h-lv"></span><div id="exp"><i></i></div>
   <span class="gold" id="h-coin"></span><span id="h-combo"></span><span id="h-net"></span>
 </div>
+<div id="clock" class="win hide"></div>
 <div id="keys" class="win hide">방향키 걷기 · Space 말하기 · C 점프 · X 메뉴</div>
 <div id="pad" class="hide">
   <div id="stick"><b style="left:50%;top:10%">▲</b><b style="left:50%;top:90%">▼</b><b style="left:10%;top:50%">◀</b><b style="left:90%;top:50%">▶</b><i></i></div>

@@ -276,7 +276,10 @@ function target() {
 }
 function lookAt(x, y) {
   if (P.map === "town") {
-    const h = HOUSES.find(h => h.door[0] === x && h.door[1] === y); if (h) return { h, x, y, name: h.name, act: "들어가기" };
+    const h = HOUSES.find(h => h.door[0] === x && h.door[1] === y);
+    if (h && isNight() && h.id !== "home") return { x, y, name: h.name, act: "문이 닫혔어요", say: ["쿨쿨… 문이 꼭 닫혀 있어요.\n모두 잠들었나 봐요.", "똑똑! …대답이 없어요.\n밤이라 모두 자고 있나 봐요. 나도 집에 가야지!"] };
+    if (h) return { h, x, y, name: h.name, act: "들어가기" };
+    if (isNight()) return null; // 밤에는 마을 친구들도 모두 집에 갔다
     const q = PEOPLE.find(q => q.room === "town" && q.x === x && q.y === y); if (q) return person(q, x, y);
     if (town.kind[at(x, y)] === "w") return { x, y, name: "연못", act: "들여다보기", say: "물고기들이 헤엄치고 있어. 뻐끔뻐끔!" };
     if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { x, y, name: "소원 분수", act: "소원 빌기", say: "퀴즈를 많이 맞히게 해 주세요!\n…퐁당! 왠지 좋은 일이 생길 것 같아." };
@@ -290,6 +293,7 @@ function lookAt(x, y) {
     }[dc.e] };
     if ((x === 35 && y === 40) || (x === 36 && y === 41)) return { x, y, name: "공룡 화석", act: "살펴보기", say: "우아, 아주아주 오래된 공룡의 흔적이야!" };
   } else if (inRoom()) {
+    if (isNight()) { const q = FAMILY.find(q => q.room === P.map && q.x === x && q.y === y), t = thingAt(room(), x, y); return q ? person(q, x, y) : t && t.bed ? { bed: 1, x, y, name: "포근한 침대", act: "잠자기" } : null; }
     if (P.map === "home") { const id = S.placed[x + "," + y]; if (id) return { item: itemOf(id), x, y, name: itemOf(id) ? itemOf(id).name : "?", act: "만지기" }; }
     const q = PEOPLE.find(q => q.room === P.map && q.x === x && q.y === y); if (q) return person(q, x, y);
     const t = thingAt(room(), x, y); if (!t) return null;
@@ -354,9 +358,9 @@ function draw() {
       else fountain(p.x, p.y);
     } });
     PLOTS.forEach(([x, y], i) => ents.push({ b: y * T + 12, f: () => drawPlot(i, x * T, y * T) }));
-    for (const s of sparks) ents.push({ b: s.y * T, f: () => { const u = Math.floor(tNow * 4 + s.x) % 4; cx.drawImage(COINSPR, s.x * T + 4, s.y * T + 4 - (u % 2)); cx.fillStyle = "#fff"; const a = [[2, 3], [12, 2], [13, 10], [3, 11]][u]; cx.fillRect(s.x * T + a[0] - 1, s.y * T + a[1], 3, 1); cx.fillRect(s.x * T + a[0], s.y * T + a[1] - 1, 1, 3); } });
+    if (!isNight()) for (const s of sparks) ents.push({ b: s.y * T, f: () => { const u = Math.floor(tNow * 4 + s.x) % 4; cx.drawImage(COINSPR, s.x * T + 4, s.y * T + 4 - (u % 2)); cx.fillStyle = "#fff"; const a = [[2, 3], [12, 2], [13, 10], [3, 11]][u]; cx.fillRect(s.x * T + a[0] - 1, s.y * T + a[1], 3, 1); cx.fillRect(s.x * T + a[0], s.y * T + a[1] - 1, 1, 3); } });
     for (const h of HOUSES) { // 퀴즈를 내는 주민이 있는 집은 문 위에 ? 를 띄운다
-      const ns = NPCS.filter(n => n.room === h.id); if (!ns.length || P.map !== "town") continue;
+      const ns = NPCS.filter(n => n.room === h.id); if (!ns.length || P.map !== "town" || isNight()) continue;
       const b = (bounce + h.x) % 2, img = ns.some(n => n.rest <= tNow) ? B_READY : B_REST;
       ents.push({ b: (h.y + 4) * T - 1, f: () => cx.drawImage(img, h.door[0] * T + 2, (h.y + 4) * T - 38 - b) });
     }
@@ -366,7 +370,8 @@ function draw() {
     if (P.map === "home") for (const [k, id] of Object.entries(S.placed)) { const it = itemOf(id), [x, y] = k.split(",").map(Number); if (it) ents.push({ b: y * T + 14, f: () => { shadow(x * T, y * T, 14); cx.drawImage(iconSprite(it.icon, 20), x * T - 2, y * T - 5); } }); }
   }
   const here = inTown ? "town" : P.map;
-  for (const q of PEOPLE) if (q.room === here && !q.gone) ents.push({ b: (q.folk ? q.py : q.y) * T + 15, f: () => {
+  const night = isNight();
+  for (const q of PEOPLE) if (q.room === here && !q.gone && !(night && !FAMILY.includes(q))) ents.push({ b: (q.folk ? q.py : q.y) * T + 15, f: () => {
     const x = Math.round((q.folk ? q.px : q.x) * T), y = Math.round((q.folk ? q.py : q.y) * T), b = (bounce + q.x) % 2;
     if (q.icon) return drawAnimal(q, x, y, shadow);
     const fr = q.moving ? [1, 0, 2, 0][Math.floor(q.walk * 2.4) % 4] : 0;
@@ -393,6 +398,15 @@ function draw() {
   if (inTown) for (const b of flies) { cx.fillStyle = "#fff"; const sx = ((b.x + Math.sin(tNow * .8 + b.p) * 12 - cam.x * .3) % vw + vw) % vw, sy = ((b.y + tNow * b.v - cam.y * .3) % vh + vh) % vh; cx.globalAlpha = b.a; cx.fillRect(Math.round(cam.x + sx), Math.round(cam.y + sy), b.s, b.s); cx.globalAlpha = 1; }
   if (false) for (const b of flies) { cx.fillStyle = b.c; const o = Math.floor(tNow * 8 + b.p) % 2; const x = Math.round(b.x + Math.sin(tNow * .7 + b.p) * 30), y = Math.round(b.y + Math.sin(tNow * 1.3 + b.p) * 14); cx.fillRect(x - (o ? 2 : 1), y, o ? 2 : 1, 2); cx.fillRect(x + 1, y, o ? 2 : 1, 2); cx.fillStyle = "#3a2430"; cx.fillRect(x, y, 1, 2); }
 
+  // 저녁에는 어둑어둑, 밤에는 깜깜. 밤에는 하늘이네 집 문과 거실등만 밝다
+  if (P.map !== "title" && !byeOn && duskK() > 0) {
+    cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0);
+    const glow = (x, y, r0, r1, a, col) => { const gr = cx.createRadialGradient(x, y, r0, x, y, r1); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`); cx.fillStyle = gr; cx.fillRect(0, 0, vw, vh); };
+    if (!isNight()) { const k = .35 + .65 * duskK(); /* 저녁이 되자마자 살짝 어둑어둑 */ cx.fillStyle = `rgba(60,30,90,${(.3 * k).toFixed(3)})`; cx.fillRect(0, 0, vw, vh); cx.fillStyle = `rgba(255,120,40,${(.1 * k).toFixed(3)})`; cx.fillRect(0, 0, vw, vh); }
+    else if (P.map === "home") { const lx = room().w * T / 2 - cam.x, ly = 3.5 * T - cam.y, gr = cx.createRadialGradient(lx, ly, 24, lx, ly, 125); gr.addColorStop(0, "rgba(8,10,30,0)"); gr.addColorStop(1, "rgba(8,10,30,.8)"); cx.fillStyle = gr; cx.fillRect(0, 0, vw, vh); glow(lx, ly, 0, 60, .14, "255,210,130"); }
+    else { cx.fillStyle = inTown ? "rgba(10,16,52,.58)" : "rgba(8,10,30,.7)"; cx.fillRect(0, 0, vw, vh); if (inTown) { const h = HOUSES[0]; glow((h.door[0] + .5) * T - cam.x, (h.door[1] + .3) * T - cam.y, 4, 64, .5, "255,205,120"); } }
+    cx.restore();
+  }
   // DOM 이름표
   for (const { h, e } of labels) {
     const x = (h.x + h.w / 2) * T - cam.x, y = h.y * T - 12 - cam.y, show = P.map === "town" && x > -40 && x < vw + 40 && y > -20 && y < vh;
@@ -404,7 +418,7 @@ function draw() {
   backBtn.classList.toggle("hide", !(nav && nav.back));
   const t = !busy && P.map !== "title" && target(), hint = $("#hint");
   for (const { q, e } of peopleLabels) { // 집 안 사람들 이름표 (퀴즈 주민은 ? 말풍선 위에)
-    const show = q.room === P.map && !(t && t.p === q) && !(q.room === "town" && busy) && !q.hiding && !q.gone; e.classList.toggle("hide", !show);
+    const show = q.room === P.map && !(isNight() && !FAMILY.includes(q)) && !(t && t.p === q) && !(q.room === "town" && busy) && !q.hiding && !q.gone; e.classList.toggle("hide", !show);
     if (show) e.style.transform = `translate(${css((q.folk ? q.px : q.x) * T + 8 - cam.x)}px,${css((q.folk ? q.py : q.y) * T - (q.sub ? 21 : q.icon ? 2 : 8) - (q.look && q.look.hat ? 4 : 0) - cam.y)}px) translate(-50%,-100%)`;
   }
   const tg = tagLive();
@@ -467,9 +481,10 @@ function onStep() {
   }
 }
 let last = 0;
-function frame(ms) { const dt = Math.min(.05, (ms - last) / 1000 || 0); last = ms; tNow += dt; update(dt); folkMove(dt); gardenTick(); netTick(dt); Sound.play(bgm()); draw(); requestAnimationFrame(frame); }
+function frame(ms) { const dt = Math.min(.05, (ms - last) / 1000 || 0); last = ms; tNow += dt; update(dt); folkMove(dt); gardenTick(); netTick(dt); playTick(dt); Sound.play(bgm()); draw(); requestAnimationFrame(frame); }
 // 지금 있는 곳에 맞는 배경음악 (연못가나 낚시 중에는 뱃노래)
 function bgm() {
+  if (byeOn) return "home";
   if (P.map === "title") return "title";
   if (!$("#fish").classList.contains("hide")) return "pond";
   if (inRoom()) return P.map === "cousin" ? "home" : P.map;
@@ -1062,6 +1077,97 @@ async function cropBookPanel() {
     desc: n ? c.fact.replace(/\n/g, " ") : "텃밭에 씨앗을 심어 키워 봐요!" }; }), 4);
 }
 
+// ───────── 하루 놀이 시간 ─────────
+// 하루에 1시간 놀 수 있어요. 50분이 지나면 저녁, 1시간이 되면 밤이 돼서 집에 가서 잠을 자요.
+// 놀이 시간은 저장(이어하기)과 따로 기억해서, 새로 시작해도 그날 놀이 시간은 그대로예요.
+const PLAY_KEY = "quiz-village-play", PLAY_LIMIT = 60 * 60, DUSK = 10 * 60;
+const today = () => new Date().toDateString();
+let play = (() => { let v = null; try { v = JSON.parse(localStorage.getItem(PLAY_KEY)); } catch (e) { } return v && v.day === today() && typeof v.sec === "number" ? { extra: 0, ...v } : { day: today(), sec: 0, extra: 0 }; })();
+let playSaveT = 0, clockT = -9, duskShown = false, nightShown = false, byeOn = false;
+function savePlay() { try { localStorage.setItem(PLAY_KEY, JSON.stringify(play)); } catch (e) { } }
+function playLeft() { if (play.day !== today()) { play = { day: today(), sec: 0, extra: 0 }; duskShown = nightShown = false; savePlay(); } return PLAY_LIMIT + play.extra - play.sec; }
+const isNight = () => P.map !== "title" && !byeOn && playLeft() <= 0;
+const duskK = () => { const l = playLeft(); return l >= DUSK ? 0 : Math.min(1, 1 - l / DUSK); };
+function clockText() {
+  const l = Math.max(0, playLeft()), m = Math.ceil(l / 60);
+  return l <= 0 ? "🌙 밤이에요" : l < 60 ? `⏰ ${Math.ceil(l)}초 남았어요` : `${l <= DUSK ? "🌇" : "🕐"} ${m}분 남았어요`;
+}
+function playTick(dt) {
+  if (P.map === "title" || byeOn || document.hidden) return;
+  play.sec += dt;
+  if (tNow - playSaveT > 5) { playSaveT = tNow; savePlay(); }
+  if (tNow - clockT > .5) { clockT = tNow; const c = $("#clock"); c.textContent = clockText(); c.classList.toggle("dusk", playLeft() <= DUSK); }
+  const l = playLeft();
+  if (l <= DUSK && l > 0 && !duskShown) { duskShown = true; toast("🌇 해가 지고 있어요!\n10분 뒤에는 밤이 돼요."); }
+  if (l <= 0 && !nightShown && !busy) { nightShown = true; savePlay(); run(nightfall); }
+}
+async function nightfall() {
+  Sound.fx("door");
+  if (inRoom() && P.map !== "home") {
+    await say("", "🌙 깜깜한 밤이 됐어요!\n가게도 집들도 모두 문을 닫을 시간이에요.");
+    const h = HOUSES.find(h => h.id === P.map); await fade(() => warp("town", h.door[0], h.door[1] + 1, 0));
+  }
+  if (P.map === "home") return say("", "🌙 깜깜한 밤이 됐어요!\n엄마 아빠한테 가서 인사해 볼까요?");
+  await say("", `🌙 깜깜한 밤이 됐어요!\n마을 친구들은 모두 집에 가서 잠들었어요.`, `${ME.nick}도 이제 집으로 가요! 🏠\n불이 켜진 ${ME.nick}네 집 문으로 들어가요.`);
+}
+async function sleepNight() {
+  if (await ask("포근한 침대", `${ME.call}, 오늘도 정말 신나게 놀았지?\n이제 코~ 잘까?`, ["잘래요! 🌙", "조금만 이따가요"]) !== 0) return;
+  await fade(() => { }); $("#fade").style.opacity = 1; savePlay(); save(); await wait(700);
+  goodbye(false); $("#fade").style.opacity = 0;
+}
+// 마을 사람들이 다 같이 모여 "잘 자!" 인사하는 마지막 장면
+function goodbye(locked) {
+  return new Promise(done => {
+    byeOn = true; if (Net.room) Net.stop(); Sound.hush();
+    P.map = "title"; resize(); ["#hud", "#keys", "#pad", "#clock", "#b-emote", "#hint"].forEach(s => $(s).classList.add("hide"));
+    const el = $("#title"); el.classList.remove("hide", "typing"); el.classList.add("bye");
+    el.innerHTML = `<h1></h1><canvas></canvas><p class="win"></p><div class="opts"></div>`;
+    const h1 = el.querySelector("h1"), p = el.querySelector("p"), box = el.querySelector(".opts"), c = el.querySelector("canvas"), g = c.getContext("2d");
+    h1.textContent = locked ? "쿨쿨… 💤" : `잘 자, ${ME.call}! 🌙`;
+    p.textContent = locked ? "퀴즈마을은 지금 모두 잠자는 시간이에요.\n내일 또 만나요! 🌙" : "퀴즈마을 친구들이 모두 모여 인사해요.\n오늘도 같이 놀아 줘서 고마워! 내일 또 만나~ 👋";
+    const W = 320, H = 150; c.width = W; c.height = H;
+    const cast = [{ look: myLook(), me: 1 }, ...FAMILY, ...FOLK.filter(f => f.room === "cousin"), ...FOLK.filter(f => f.box && f.box[1] >= 39 || ["kang", "gu", "bak", "kim"].includes(f.id)),
+      ...NPCS, ...KEEPERS, ...FOLK.filter(f => f.room !== "cousin" && !["kang", "gu", "bak", "kim"].includes(f.id))].filter((q, i, a) => a.indexOf(q) === i);
+    const fam = cast.slice(1, 12), rest = cast.slice(12), half = Math.ceil(rest.length / 2); // 맨 앞줄 가운데에 나, 그 옆에 가족
+    const rows = [rest.slice(0, half), rest.slice(half), [...fam.slice(0, Math.ceil(fam.length / 2)), cast[0], ...fam.slice(Math.ceil(fam.length / 2))]], stars = [...Array(40)].map(() => [rnd(W), rnd(70), Math.random() * 6]);
+    const t0 = performance.now(); let end = false;
+    const tick = now => {
+      if (!byeOn) return; const t = (now - t0) / 1000, sleepy = locked || t > 10;
+      g.fillStyle = "#101a44"; g.fillRect(0, 0, W, H); g.fillStyle = "#1a2a5e"; g.fillRect(0, 60, W, 30);
+      for (const [x, y, k] of stars) { g.fillStyle = Math.sin(t * 2 + k) > .3 ? "#fff" : "#8a9ad8"; g.fillRect(x, y, 1, 1); }
+      g.fillStyle = "#fff6c8"; g.beginPath(); g.arc(282, 22, 11, 0, 7); g.fill(); g.fillStyle = "#101a44"; g.beginPath(); g.arc(288, 18, 10, 0, 7); g.fill();
+      g.fillStyle = "#e8f0fa"; g.fillRect(0, 88, W, H - 88); g.fillStyle = "#cfdcef"; for (let x = 0; x < W; x += 23) g.fillRect(x, 92 + (x % 3), 9, 1);
+      rows.slice().reverse().forEach((row, ri) => { const r = rows.length - 1 - ri, y = 68 + r * 26, gap = Math.min(23, (W - 20) / Math.max(1, row.length));
+        row.forEach((q, i) => {
+          const x = Math.round(W / 2 + (i - (row.length - 1) / 2) * gap - 8), ph = i * .9 + r * 1.7, hop = sleepy ? 0 : Math.round(Math.max(0, Math.sin(t * 5 + ph)) * 3);
+          g.fillStyle = "#00000025"; g.fillRect(x + 3, y + 13, 10, 3);
+          if (q.icon) g.drawImage(iconSprite(q.icon, 15), x, y - hop);
+          else { try { g.drawImage(charSprite(q.look, 0, 0), x, y - 6 - HEADROOM - hop); } catch (e) { } }
+          if (!sleepy && Math.sin(t * 3 + ph) > .2) g.drawImage(iconSprite("👋", 8), x + (Math.sin(t * 9 + ph) > 0 ? 11 : 9), y - 14 - hop);
+          if (q.me) { g.fillStyle = "#ffd84a"; g.fillRect(x + 7, y - 23 - hop, 2, 2); }
+        }); });
+      if (sleepy) { g.globalAlpha = .4; g.fillStyle = "#000a20"; g.fillRect(0, 0, W, H); g.globalAlpha = 1; for (let i = 0; i < 3; i++) g.drawImage(iconSprite("💤", 12), 140 + i * 18, 40 - ((t * 10 + i * 9) % 26)); }
+      if (!end && t > 10 && !locked) { end = true; h1.textContent = "오늘 놀이 끝! 💤"; p.textContent = `${ME.call}, 잘 자~ 좋은 꿈 꿔!\n내일 또 퀴즈마을에서 만나요. 🌙`; setTimeout(() => { if (byeOn && window.AndroidApp && AndroidApp.quit) AndroidApp.quit(); }, 4000); }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    // 어른은 30분 더 놀게 해 줄 수 있어요 (곱셈 문제로 확인)
+    const adult = document.createElement("button"); adult.className = "adult"; adult.textContent = "어른 확인"; box.append(adult);
+    adult.onclick = () => {
+      const a = ri(12, 19), b = ri(6, 9), t = document.createElement("input"), ok = document.createElement("button"), x = document.createElement("button");
+      Object.assign(t, { type: "text", inputMode: "numeric", maxLength: 4, placeholder: `${a} × ${b} = ?`, autocomplete: "off" }); ok.textContent = "30분 더 놀기"; x.textContent = "닫기";
+      box.className = "opts naming"; box.replaceChildren(t, ok, x); t.focus();
+      x.onclick = () => { box.className = "opts"; box.replaceChildren(adult); };
+      ok.onclick = () => {
+        if (+t.value !== a * b) { Sound.fx("bad"); t.value = ""; t.focus(); return; }
+        play.extra += 30 * 60; savePlay(); duskShown = nightShown = false; byeOn = false; Sound.fx("level");
+        el.classList.remove("bye"); el.classList.add("hide"); done();
+      };
+      t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) ok.click(); });
+    };
+  }).then(() => { if (!locked) title(); });
+}
+
 // ───────── 같이 놀기 ─────────
 const PID_KEY = "quiz-village-pid";
 const myPid = (() => { let v = ""; try { v = localStorage.getItem(PID_KEY) || ""; } catch (e) { } if (!/^[a-z0-9]{10}$/.test(v)) { v = [...Array(10)].map(() => "abcdefghijklmnopqrstuvwxyz0123456789"[rnd(36)]).join(""); try { localStorage.setItem(PID_KEY, v); } catch (e) { } } return v; })();
@@ -1264,6 +1370,7 @@ function interact() {
     if (r === 1) { delete S.placed[t.x + "," + t.y]; toast(`${josa(t.item.name, "을/를")} 가방에 넣었다!`); }
   });
   else if (t.bed) run(async () => {
+    if (isNight()) return sleepNight();
     if (await ask("포근한 침대", "한숨 잘까?\n자고 나면 마을 친구들이 새 퀴즈를 준비해 줄 거야.", ["잘래요!", "안 졸려요"]) === 0) {
       await fade(() => { }); $("#fade").style.opacity = 1; await wait(900); NPCS.forEach(n => n.rest = n.fishRest = 0); $("#fade").style.opacity = 0; Sound.fx("level");
       await say("", "쿨쿨… 아, 잘 잤다!\n마을 친구들이 다시 퀴즈를 준비했어!");
@@ -1277,6 +1384,10 @@ function interact() {
 }
 async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 아이템 이야기를 해 준다
   f.dir = (P.dir + 2) % 4;
+  if (isNight()) { // 밤에는 잘 시간!
+    try { await say(f.name, f.id === "mom" ? `이제 코코할 시간이네~ 🌙\n우리 ${ME.nick}, 오늘도 정말 재미있게 놀았지?` : `이제 코코할 시간이네~ 🌙\n${ME.call}, 아빠가 이불 덮어 줄게!`, "침대에 가서 코~ 자자.\n내일 또 신나게 놀자! 사랑해 💕"); } finally { f.dir = f.face; }
+    return;
+  }
   const st = Object.entries(S.stat).filter(([, v]) => v.all), best = [...st].sort((a, b) => b[1].ok - a[1].ok)[0], pt = S.pet && itemOf(S.pet), lines = [];
   if (f.id === "mom") {
     lines.push(`우리 ${ME.nick} 왔구나! 밖에서 재미있게 놀았어?`, `${ME.call}, 틀려도 괜찮아.\n열심히 생각하는 네 모습이 엄마는 제일 자랑스러워.`, "집에 왔으면 손부터 씻자! 뽀득뽀득~", "졸리면 침대에서 한숨 자렴.\n친구들이 새 퀴즈를 준비해 줄 거야.", `엄마는 ${ME.nick}를 세상에서 제일 사랑해!`);
@@ -1292,6 +1403,7 @@ async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 �
   try { await say(f.name, lines[i]); } finally { f.dir = f.face; }
 }
 async function enter(h) {
+  if (isNight() && h.id !== "home") return;
   if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 집에 들어갈 수 없어요! 🏃"); }
   Sound.fx("door");
   const r = ROOMS[h.id]; await fade(() => warp(h.id, r.door[0], r.door[1] - 1, 2));
@@ -1620,7 +1732,9 @@ async function bag() {
 
 // ───────── 시작 화면 ─────────
 async function title() {
-  P.map = "title"; resize(); ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.add("hide"));
+  P.map = "title"; resize(); ["#hud", "#keys", "#pad", "#clock"].forEach(s => $(s).classList.add("hide"));
+  if (playLeft() <= 0) { S = load() || S; await goodbye(true); }
+  $("#title").classList.remove("bye");
   const el = $("#title"); el.classList.remove("hide");
   el.innerHTML = `<h1><em></em><br>퀴즈마을</h1><div class="win box"><p class="hide"></p><div class="opts col"></div></div><div class="tip"></div>`; setTouch(touch);
   el.querySelector("em").textContent = CONFIG.nick + "의"; document.title = CONFIG.nick + "의 퀴즈마을";
@@ -1646,7 +1760,7 @@ async function title() {
   Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]); const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
   if (S.room && Net.ready && Net.room !== S.room) joinRoom(S.room); updateEmoteBtn(); // 지난번 방에 다시 들어간다
   sparks = []; for (let i = 0; i < 6; i++) addSpark();
-  ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.remove("hide")); hud(); save();
+  ["#hud", "#keys", "#pad", "#clock"].forEach(s => $(s).classList.remove("hide")); hud(); save(); clockT = -9;
   if (first) run(() => say("촌장님", `${ME.call}, 퀴즈마을에 온 걸 환영한다!`, "문 위에 ? 가 떠 있는 집에 들어가 보렴.\n안에 있는 친구에게 " + ui("Space 키를", "노란 말하기 버튼을") + " 누르면 퀴즈를 낼 거야.", "퀴즈를 맞히면 용돈이 생긴단다!\n장난감, 모자, 귀여운 펫까지 살 수 있지.", `참, ${ME.nick}네 집 돼지저금통도 매일 열어 보렴.\n그럼 즐거운 모험이 되길!`));
 }
 requestAnimationFrame(frame);
