@@ -36,6 +36,15 @@
 
   .label.friend { background:#ffe2ef; border-color:#a8365e; color:#7a1f42; }
   .label.me { background:#1b2c66d9; color:#fff; border-color:#fff; font-size:.82rem; }
+  .label.it { background:#e0483e; color:#fff; border-color:#fff; }
+  .label.it::before { content:"👹 "; }
+  .bubble { position:absolute; left:0; top:0; max-width:13rem; background:#fff; color:#2a2230; border:.12rem solid #2a2230; border-radius:.6rem;
+            padding:.15rem .55rem; font-size:.9rem; line-height:1.35; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; text-align:center; pointer-events:none; }
+  .bubble.hide { display:none; }
+  #panel .chatlog { background:#0e1a46; border-radius:.35rem; padding:.4rem .7rem; height:4.9rem; overflow-y:auto; font-size:.98rem; line-height:1.55; margin-bottom:.5rem; text-align:left; }
+  #panel .chatlog b { color:#ffb3d1; } #panel .chatlog .me b { color:var(--gold); }
+  #panel .chatrow { margin-bottom:.5rem; flex-wrap:nowrap; } #panel .chatrow input { flex:1; width:auto; font-size:max(16px,1.1rem); padding:.35rem .7rem; }
+  #panel .quick { display:grid; gap:.35rem; } #panel .quick .card { padding:.35rem .2rem; font-size:.92rem; } #panel .quick .card.emo { font-size:1.35rem; line-height:1.2; }
   .naming { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; justify-content:center; }
   input { font:inherit; font-size:max(16px,1.4rem); width:12rem; padding:.5rem .8rem; text-align:center; color:#27408b; background:#fff; border:.15rem solid var(--gold); border-radius:.35rem; outline:none;
           user-select:text; -webkit-user-select:text; }

@@ -308,6 +308,7 @@ const css = v => v * scale / (window.devicePixelRatio || 1);
 const labels = HOUSES.map(h => { const e = document.createElement("div"); e.className = "label hide"; $("#labels").append(e); return { h, e }; });
 const peopleLabels = PEOPLE.map(q => { const e = document.createElement("div"); e.className = "label hide"; e.textContent = q.name; $("#labels").append(e); return { q, e }; });
 const meLabel = document.createElement("div"); meLabel.className = "label me hide"; $("#labels").append(meLabel);
+const meBub = document.createElement("div"); meBub.className = "bubble hide"; $("#labels").append(meBub);
 const fieldLabel = document.createElement("div"); fieldLabel.className = "label hide"; $("#labels").append(fieldLabel);
 function showNames() { labels.forEach(l => l.e.textContent = l.h.name); meLabel.textContent = ME.name; fieldLabel.textContent = `🌱 ${ME.nick} 텃밭`; }
 const B_READY = bubbleSprite("?"), B_REST = bubbleSprite("z");
@@ -389,7 +390,14 @@ function draw() {
     const show = q.room === P.map && !(t && t.p === q) && !(q.room === "town" && busy) && !q.hiding && !q.gone; e.classList.toggle("hide", !show);
     if (show) e.style.transform = `translate(${css((q.folk ? q.px : q.x) * T + 8 - cam.x)}px,${css((q.folk ? q.py : q.y) * T - (q.sub ? 21 : q.icon ? 2 : 8) - (q.look && q.look.hat ? 4 : 0) - cam.y)}px) translate(-50%,-100%)`;
   }
-  for (const f of Object.values(friends)) { const show = f.m === P.map && P.map !== "title"; f.el.classList.toggle("hide", !show); if (show) f.el.style.transform = `translate(${css(Math.round(f.rx * T) + 8 - cam.x)}px,${css(Math.round(f.ry * T) - 8 - f.jh - cam.y)}px) translate(-50%,-100%)`; }
+  const tg = tagLive();
+  for (const [id, f] of Object.entries(friends)) {
+    const show = f.m === P.map && P.map !== "title", at = `translate(${css(Math.round(f.rx * T) + 8 - cam.x)}px,${css(Math.round(f.ry * T) - 8 - f.jh - cam.y)}px)`;
+    f.el.classList.toggle("hide", !show); f.el.classList.toggle("it", !!tg && tg.it === id); if (show) f.el.style.transform = at + " translate(-50%,-100%)";
+    const sb = show && f.sayT > tNow; f.bub.classList.toggle("hide", !sb); if (sb) f.bub.style.transform = at + " translate(-50%,calc(-100% - 1.6rem))";
+  }
+  meLabel.classList.toggle("it", !!tg && tg.it === myPid);
+  { const sb = P.map !== "title" && myChat.t > tNow; meBub.classList.toggle("hide", !sb); if (sb) meBub.style.transform = meLabel.style.transform.replace("translate(-50%,-100%)", "translate(-50%,calc(-100% - 1.5rem))"); }
   hint.classList.toggle("hide", !t);
   if (t) { const s = `<b></b> · <span></span>`; if (hint.dataset.k !== t.name + t.act) { hint.innerHTML = s; hint.children[0].textContent = t.name; hint.children[1].textContent = `${ui("[Space] ", "")}${t.act}`; hint.dataset.k = t.name + t.act; }
     hint.style.left = css(Math.max(50, Math.min(vw - 50, t.x * T + 8 - cam.x))) + "px"; hint.style.top = css((t.hy ?? t.y) * T - (t.h ? 10 : 26) - cam.y) + "px"; }
@@ -414,11 +422,11 @@ function update(dt) {
     const l = Math.hypot(vx, vy); if (l) { vx /= l; vy /= l; }
   }
   tap = -1; P.moving = false;
-  if (busy || (!vx && !vy)) return;
+  if (busy || (!vx && !vy) || tagFrozen()) return;
   // 바라보는 방향: 대각선으로 갈 때는 지금 방향을 되도록 유지한다
   const ax = Math.abs(vx), ay = Math.abs(vy), side = P.dir % 2 === 1;
   P.dir = ax > ay * (side ? .8 : 1.25) ? (vx < 0 ? 1 : 3) : (vy < 0 ? 2 : 0);
-  const len = dt * (S.shoes ? 8 : 5) * (boostUntil > tNow ? 1.4 : 1), n = Math.ceil(len / .08), ox = P.px, oy = P.py; let hitUp = false;
+  const tg = tagLive(), len = dt * (tg ? (tg.it === myPid ? 6.4 : 6) : (S.shoes ? 8 : 5) * (boostUntil > tNow ? 1.4 : 1)), n = Math.ceil(len / .08), ox = P.px, oy = P.py; let hitUp = false;
   for (let i = 0; i < n; i++) { // 조금씩 움직여 벽에 딱 붙고, 막힌 쪽만 멈춰 미끄러진다
     const x = P.px + vx * len / n, y = P.py + vy * len / n;
     if (roomy(x, P.py)) P.px = x;
@@ -546,7 +554,7 @@ addEventListener("keydown", e => {
   if (okKey) { if (advance) advance(); else if (nav && nav.btns[nav.i]) nav.btns[nav.i].click(); else if (!nav) act(interact); }
   else if (esc) { if (advance) advance(); else if (nav && nav.cancel) nav.cancel(); else if (!nav) act(openMenu); }
   else if ((e.code === "KeyC" || e.code === "KeyJ") && !nav && !advance) jump();
-  else if (e.code === "KeyE" && Net.room) act(() => run(emotePanel));
+  else if (e.code === "KeyE" && Net.room) act(() => run(chatPanel));
   else if (e.code === "KeyR" && curQ) Sound.speak(curQ, curEn);
   else if (e.code === "KeyM") { S.music = !S.music; Sound.set({ music: S.music }); toast(S.music ? "🎵 음악 켜기" : "🔇 음악 끄기"); }
   else if (nav && /^(Digit|Numpad)[1-9]$/.test(e.code)) { const b = nav.btns[+e.code.slice(-1) - 1]; if (b && !b.disabled && nav.num) b.click(); }
@@ -571,7 +579,7 @@ let dropStick = () => { };
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, e => { if (e.pointerId === id) dropStick(); });
   $("#b-talk").addEventListener("click", () => act(interact));
   $("#b-jump").addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
-  $("#b-emote").addEventListener("click", () => act(() => run(emotePanel)));
+  $("#b-emote").addEventListener("click", () => act(() => run(chatPanel)));
   $("#b-menu").addEventListener("click", () => act(openMenu));
 })();
 $("#dlg").addEventListener("click", e => { if (advance && e.target.tagName !== "BUTTON") advance(); });
@@ -1104,30 +1112,41 @@ async function cropBookPanel() {
 // ───────── 같이 놀기 ─────────
 const PID_KEY = "quiz-village-pid";
 const myPid = (() => { let v = ""; try { v = localStorage.getItem(PID_KEY) || ""; } catch (e) { } if (!/^[a-z0-9]{10}$/.test(v)) { v = [...Array(10)].map(() => "abcdefghijklmnopqrstuvwxyz0123456789"[rnd(36)]).join(""); try { localStorage.setItem(PID_KEY, v); } catch (e) { } } return v; })();
-const friends = {}, myEmote = { c: "", k: 0, t: 0 };
+const friends = {}, myEmote = { c: "", k: 0, t: 0 }, myChat = { c: "", k: 0, t: 0 }, chatLog = [];
+let chatView = null; // 채팅 창이 열려 있으면 새 말을 바로 보여 준다
 const EMOTES = [["👋", "안녕!"], ["❤️", "사랑해!"], ["😂", "하하하!"], ["👍", "최고야!"], ["🏃", "같이 놀자!"], ["🎁", "선물 줄게!"], ["😮", "우와!"], ["🙏", "고마워!"], ["😴", "졸려…"]];
 function myState() {
   if (P.map === "title") return null; const pt = S.pet && itemOf(S.pet);
-  return { n: ME.name.slice(0, 12), m: P.map, x: Math.round(P.px * 100) / 100, y: Math.round(P.py * 100) / 100, d: P.dir, w: P.moving ? 1 : 0, lk: JSON.stringify(myLook()), pt: pt ? pt.icon : "", j: jumps, e: myEmote.c ? myEmote.c + myEmote.k : "" };
+  return { n: ME.name.slice(0, 12), m: P.map, x: Math.round(P.px * 100) / 100, y: Math.round(P.py * 100) / 100, d: P.dir, w: P.moving ? 1 : 0, lk: JSON.stringify(myLook()), pt: pt ? pt.icon : "", j: jumps, e: myEmote.c ? myEmote.c + myEmote.k : "", c: myChat.c, ci: myChat.k, tr: tagMe.round, tc: tagMe.tc };
 }
 function joinRoom(code) { S.room = code; Net.start(ONLINE_URL, code, myPid, myState); updateEmoteBtn(); save(); }
-function leaveRoom() { Net.stop(); S.room = ""; for (const id in friends) { friends[id].el.remove(); delete friends[id]; } updateEmoteBtn(); save(); }
-function updateEmoteBtn() { $("#b-emote").classList.toggle("hide", !Net.room); $("#h-net").textContent = Net.room ? `👫 ${Object.keys(friends).length + 1}` : ""; }
+function leaveRoom() { Net.stop(); S.room = ""; for (const id in friends) { friends[id].el.remove(); friends[id].bub.remove(); delete friends[id]; } updateEmoteBtn(); save(); }
+function updateEmoteBtn() {
+  $("#b-emote").classList.toggle("hide", !Net.room); const g = tagLive();
+  $("#h-net").textContent = !Net.room ? "" : g ? `⏱ ${Math.max(0, Math.ceil((g.s + g.d * 1000 - Net.now()) / 1000))}초 👫 ${Object.keys(friends).length + 1}` : `👫 ${Object.keys(friends).length + 1}`;
+}
 let netT = 0;
 function netTick(dt) {
   if (!Net.room) return;
   const list = Net.list(), seen = new Set();
   for (const d of list) {
-    seen.add(d.id); let f = friends[d.id];
+    let f = friends[d.id];
+    if (!f && Date.now() - d._seen > 3000) continue; // 처음 받은 목록에만 있고 소식이 없는 사람(예전에 꺼진 기기)은 나타내지 않는다
+    seen.add(d.id);
     if (!f) {
       const el = document.createElement("div"); el.className = "label friend hide"; $("#labels").append(el);
-      f = friends[d.id] = { el, rx: d.x, ry: d.y, walk: 0, jt: -9, j: d.j, e: d.e, et: 0, jh: 0 };
+      const bub = document.createElement("div"); bub.className = "bubble hide"; $("#labels").append(bub);
+      f = friends[d.id] = { el, bub, rx: d.x, ry: d.y, walk: 0, jt: -9, j: d.j, e: d.e, et: 0, jh: 0, ci: d.ci, sayT: 0 };
       if (P.map !== "title" && tNow > 3) toast(`🙋 ${josa(String(d.n || "친구"), "이/가")} 마을에 왔어요!`);
     }
     let look; try { look = JSON.parse(d.lk); if (look.hat && !HATS[look.hat.sprite]) delete look.hat; } catch (e) { look = LOOKS[1]; }
-    Object.assign(f, { n: String(d.n || "친구").slice(0, 12), m: d.m, x: d.x, y: d.y, dir: d.d | 0, mv: !!d.w, look, pt: typeof d.pt === "string" ? d.pt : "" });
+    Object.assign(f, { n: String(d.n || "친구").slice(0, 12), m: d.m, x: d.x, y: d.y, dir: d.d | 0, mv: !!d.w, look, pt: typeof d.pt === "string" ? d.pt : "", tr: +d.tr || 0, tc: +d.tc || 0 });
     if (f.el.textContent !== f.n) f.el.textContent = f.n;
     if (d.j !== f.j) { f.j = d.j; f.jt = tNow; }
+    if (d.c && d.ci !== f.ci) { // 새 채팅
+      f.ci = d.ci; const c = cleanChat(d.c); if (c) { f.bub.textContent = c; f.sayT = tNow + 6; chatLog.push({ n: f.n, c }); if (chatLog.length > 30) chatLog.shift(); if (chatView) chatView();
+        if (f.m === P.map) Sound.fx("blip"); else if (!chatView && P.map !== "title") toast(`💬 ${f.n}: ${c}`); }
+    }
     if (d.e && d.e !== f.e) { f.e = d.e; f.ec = EMOTES.map(e => e[0]).find(e => d.e.startsWith(e)) || ""; f.et = tNow + 4; if (f.m === P.map) Sound.fx("blip"); }
     // 받은 위치로 부드럽게 따라간다 (너무 멀면 순간이동)
     const dx = f.x - f.rx, dy = f.y - f.ry, dist = Math.hypot(dx, dy);
@@ -1135,7 +1154,8 @@ function netTick(dt) {
     f.moving = f.mv || dist > .05;
     const jt = tNow - f.jt; f.jh = jt >= 0 && jt < .5 ? Math.round(Math.sin(jt / .5 * Math.PI) * 12) : 0;
   }
-  for (const id in friends) if (!seen.has(id)) { if (P.map !== "title") toast(`👋 ${josa(String(friends[id].n), "이/가")} 집에 갔어요.`); friends[id].el.remove(); delete friends[id]; }
+  for (const id in friends) if (!seen.has(id)) { if (P.map !== "title") toast(`👋 ${josa(String(friends[id].n), "이/가")} 집에 갔어요.`); friends[id].el.remove(); friends[id].bub.remove(); delete friends[id]; }
+  tagTick();
   if (tNow - netT > .5) { netT = tNow; updateEmoteBtn(); }
 }
 function emoteBubble(c, x, y) {
@@ -1149,10 +1169,40 @@ function drawFriend(f, shadow) {
   try { cx.drawImage(charSprite(f.look, f.dir, fr), x, y - 6 - HEADROOM - (fr ? 1 : 0) - f.jh); } catch (e) { }
   if (f.et > tNow && f.ec) emoteBubble(f.ec, x, y - 30 - f.jh);
 }
-async function emotePanel() {
-  const i = await grid("이모티콘 보내기", Net.room ? `방 ${Net.room}` : "", EMOTES.map(([e, t]) => ({ icon: itemIcon({ icon: e }), name: t })), 3, 0, "친구들에게 보여 줄 표정을 골라요");
-  if (i < 0) return;
-  myEmote.c = EMOTES[i][0]; myEmote.k = (myEmote.k + 1) % 100; myEmote.t = tNow + 4; Net.push(true);
+function sendEmote(e) { myEmote.c = e; myEmote.k = (myEmote.k + 1) % 100; myEmote.t = tNow + 4; Net.push(true); }
+// 아이들끼리 쓰는 채팅: 40자까지, 나쁜 말은 하트로 가린다
+const QUICK = ["안녕!", "같이 놀자!", "여기로 와!", "잡아 봐라~", "기다려 줘!", "고마워!", "사랑해!", "잘 가!"];
+const BAD_WORDS = /씨\s*발|시\s*발|ㅅ\s*ㅂ|ㅆ\s*ㅂ|병\s*신|ㅂ\s*ㅅ|개\s*새|새\s*끼|미친|ㅁ\s*ㅊ|존\s*나|ㅈ\s*ㄴ|닥\s*쳐|꺼\s*져|fuck|shit|bitch/gi;
+function cleanChat(t) { return String(t || "").replace(/\s+/g, " ").trim().slice(0, 40).replace(BAD_WORDS, m => "♡".repeat(m.replace(/\s/g, "").length)); }
+function sendChat(t) {
+  const c = cleanChat(t); if (!c) return false;
+  myChat.c = c; myChat.k = (myChat.k + 1) % 100; myChat.t = tNow + 6; meBub.textContent = c;
+  chatLog.push({ n: ME.name, c, me: 1 }); if (chatLog.length > 30) chatLog.shift(); Net.push(true); Sound.fx("ok"); return true;
+}
+function chatPanel() {
+  return new Promise(res => {
+    const p = $("#panel"), cols = portrait() ? 3 : 6; p.classList.remove("hide");
+    p.innerHTML = `<h2><div>💬 채팅</div><span></span></h2><div class="chatlog"></div><div class="naming chatrow"></div><div class="grid quick"></div><div class="foot"></div>`;
+    p.querySelector("h2 span").textContent = `방 ${Net.room}`; p.querySelector(".foot").textContent = ui("글자를 쓰고 Enter, 또는 아래에서 골라요", "글자를 쓰거나 아래 말을 톡 눌러요");
+    const log = p.querySelector(".chatlog");
+    const draw = () => {
+      if (!chatLog.length) { log.textContent = "아직 이야기가 없어요. 먼저 인사해 볼까요? 👋"; return; }
+      log.replaceChildren(...chatLog.slice(-8).map(m => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = m.n + " "; d.append(b, m.c); if (m.me) d.className = "me"; return d; }));
+      log.scrollTop = log.scrollHeight;
+    };
+    chatView = draw; draw();
+    const t = document.createElement("input"), send = document.createElement("button");
+    Object.assign(t, { type: "text", maxLength: 40, placeholder: "하고 싶은 말", autocomplete: "off", spellcheck: false, enterKeyHint: "send" }); send.textContent = "보내기";
+    const done = () => { nav = null; chatView = null; t.blur(); p.classList.add("hide"); Sound.fx("back"); res(); };
+    const go = v => { if (sendChat(v)) { t.value = ""; draw(); } };
+    send.onclick = () => go(t.value);
+    t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(t.value); } else if (e.key === "Escape") done(); });
+    p.querySelector(".chatrow").append(t, send);
+    const g = p.querySelector(".quick"); g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+    const card = (txt, fn, cls) => { const b = document.createElement("button"); b.className = "card " + (cls || ""); b.textContent = txt; b.onclick = fn; g.append(b); return b; };
+    const btns = [...QUICK.map(q => card(q, () => go(q))), ...EMOTES.map(([e]) => card(e, () => { sendEmote(e); Sound.fx("ok"); done(); }, "emo")), card("닫기", done)];
+    setNav(btns, cols, done, 0);
+  });
 }
 function askCode(box, cur) {
   return new Promise(res => {
@@ -1171,16 +1221,78 @@ async function onlineMenu() {
   if (!Net.ready) return say("", "같이 놀기는 아직 준비 중이에요.\n어른이 게임에 Firebase 주소를 넣어 주면 친구와 한 마을에서 놀 수 있어요!");
   if (Net.room) {
     const n = Net.list().length, st = Net.status === "error" ? "\n(인터넷 연결을 확인하고 있어요…)" : "";
-    const r = await ask("", `👫 ${Net.room} 방에서 놀고 있어요.\n지금 친구 ${n}명이 같은 마을에 있어요.${st}`, ["계속 놀래요", "이모티콘 보내기", "방에서 나가기"]);
-    if (r === 1) return emotePanel();
-    if (r === 2) { leaveRoom(); toast("방에서 나왔어요. 이제 혼자 놀아요."); }
+    const g = tagLive(), r = await ask("", `👫 ${Net.room} 방에서 놀고 있어요.\n지금 친구 ${n}명이 같은 마을에 있어요.${st}`, ["계속 놀래요", "💬 채팅", g ? "🏃 술래잡기 중!" : "🏃 같이 술래잡기", "방에서 나가기"]);
+    if (r === 1) return chatPanel();
+    if (r === 2) {
+      if (g) return say("", `지금 술래잡기 중이에요! 👹 술래는 ${tagName(g.it)}.\n${Math.ceil((g.s + g.d * 1000 - Net.now()) / 1000)}초 남았어요. 힘내요!`);
+      if (!n) return say("", "같은 방에 친구가 들어오면 같이 술래잡기를 할 수 있어요!");
+      if (await ask("", `같이 술래잡기를 할까요?\n모두 마을 광장으로 모여요. ${TAG_LEN}초 동안 술래가 친구를 잡으면\n잡힌 친구가 새 술래가 돼요!`, ["시작할래요!", "다음에 할래요"]) !== 0) return;
+      const ids = [myPid, ...Net.list().map(q => q.id)];
+      if (!await Net.setTag({ it: pick(ids), s: true, d: TAG_LEN, at: true })) return say("", "앗, 인터넷이 잘 안 돼요.\n조금 있다가 다시 해 봐요.");
+      return;
+    }
+    if (r === 3) { leaveRoom(); toast("방에서 나왔어요. 이제 혼자 놀아요."); }
     return;
   }
   const p = $("#panel"); p.classList.remove("hide"); p.innerHTML = `<h2><div>👫 같이 놀기</div></h2><p class="foot" style="margin:.2rem 0 .6rem">가족끼리 정한 방 코드를 똑같이 쓰면 같은 마을에서 만나요!</p><div class="naming"></div>`;
   const v = await askCode(p.querySelector(".naming"), S.room); p.classList.add("hide");
   if (!v) return;
   joinRoom(v); Sound.fx("level");
-  await say("", `👫 ${v} 방에 들어왔어요!\n같은 방 코드를 쓴 가족이 오면 마을에 나타나요.\n💬 버튼으로 이모티콘을 보낼 수 있어요.`);
+  await say("", `👫 ${v} 방에 들어왔어요!\n같은 방 코드를 쓴 가족이 오면 마을에 나타나요.\n💬 버튼으로 채팅과 이모티콘을 보낼 수 있어요.\n메뉴의 👫 같이 놀기에서 술래잡기도 할 수 있어요!`);
+}
+
+// ───────── 같이 술래잡기 ─────────
+// 방 안의 모두가 같은 판(/rooms/방/tag)을 본다. 술래가 친구에게 닿으면 그 친구가 새 술래가 되고, 3초 동안 멈췄다가 출발한다
+const TAG_LEN = 60, TAG_START = 5000, TAG_FREEZE = 3000;
+const tagMe = { round: 0, tc: 0, it: "", ended: 0, lock: 0, miss: 0, sec: -1 };
+const tagName = id => id === myPid ? ME.name : (friends[id] && friends[id].n) || "친구";
+function tagLive() { const g = Net.room && Net.tag; if (!g || typeof g.s !== "number" || typeof g.d !== "number" || tagMe.round !== g.s) return null; return Net.now() < g.s + g.d * 1000 ? g : null; }
+function tagFrozen() { const g = tagLive(); return !!g && g.it === myPid && Net.now() < g.at + (g.at <= g.s ? TAG_START : TAG_FREEZE); }
+function tagTick() {
+  const g = Net.room && Net.tag; if (!g || typeof g.s !== "number" || typeof g.d !== "number" || P.map === "title") return;
+  const now = Net.now(), end = g.s + g.d * 1000;
+  if (now >= end) { if (tagMe.round === g.s && tagMe.ended !== g.s) tagEnd(g); return; }
+  if (tagMe.round !== g.s) { // 새 판: 광장으로 모인다
+    if (now > end - 5000) return;
+    Object.assign(tagMe, { round: g.s, tc: 0, it: g.it, miss: 0, sec: -1 });
+    warp("town", 21, 20, 0); const spots = [[21, 20], [19, 20], [23, 20], [20, 21], [22, 21], [18, 21], [24, 21], [21, 22]];
+    const sp = spots[rnd(spots.length)]; if (roomy(sp[0], sp[1])) { Object.assign(P, { x: sp[0], y: sp[1], px: sp[0], py: sp[1] }); Object.assign(pet, { px: sp[0], py: sp[1] }); }
+    Sound.fx("level"); Net.push(true);
+    toast(g.it === myPid ? "🏃 술래잡기 시작! 👹 내가 술래예요!\n5초 뒤에 출발해요" : `🏃 술래잡기 시작! 👹 ${tagName(g.it)} 술래예요.\n얼른 도망가요!`);
+    return;
+  }
+  if (g.it !== tagMe.it) { // 술래가 바뀌었다
+    if (g.it === myPid) { toast("앗, 잡혔다! 👹 이제 내가 술래!\n3초 뒤에 출발해요"); Sound.fx("bad"); }
+    else if (tagMe.it !== myPid) toast(`👹 이제 ${tagName(g.it)} 술래예요!`);
+    tagMe.it = g.it;
+  }
+  const sec = Math.ceil((end - now) / 1000);
+  if (sec !== tagMe.sec) {
+    tagMe.sec = sec;
+    if (sec <= 5) { toast(`⏱ ${sec}초!`); Sound.fx("blip"); }
+    else if (tagFrozen()) toast(`👹 ${Math.ceil((g.at + (g.at <= g.s ? TAG_START : TAG_FREEZE) - now) / 1000)}초 뒤에 출발!`);
+  }
+  // 술래가 사라졌으면 남은 사람 중 한 명이 술래를 맡는다
+  if (g.it !== myPid && !friends[g.it]) {
+    tagMe.miss = tagMe.miss || now;
+    if (now - tagMe.miss > 2500 && now > tagMe.lock && [myPid, ...Object.keys(friends)].sort()[0] === myPid) { tagMe.lock = now + 3000; Net.setTag({ it: myPid, s: g.s, d: g.d, at: true }); }
+  } else tagMe.miss = 0;
+  // 내가 술래면 닿은 친구를 잡는다
+  if (g.it === myPid && !tagFrozen() && P.map === "town" && now > tagMe.lock) {
+    for (const [id, f] of Object.entries(friends)) if (f.m === "town" && f.tr === g.s && Math.hypot(f.rx - P.px, f.ry - P.py) < .95) {
+      tagMe.lock = now + 1500; tagMe.tc++; tagMe.it = id; Net.push(true); Net.setTag({ it: id, s: g.s, d: g.d, at: true });
+      toast(`잡았다! 🙌 이제 ${f.n} 술래예요!`); Sound.fx("good"); fly("🙌", 1); break;
+    }
+  }
+}
+function tagEnd(g) {
+  tagMe.ended = g.s;
+  const rows = [{ n: ME.name, tc: tagMe.tc }, ...Object.values(friends).filter(f => f.tr === g.s).map(f => ({ n: f.n, tc: f.tc }))].sort((a, b) => b.tc - a.tc);
+  const best = tagMe.tc > 0 && tagMe.tc === rows[0].tc, prize = 20 + (best ? 30 : 0);
+  S.coin += prize; hud(); save(); Sound.fx("level");
+  const board = rows.slice(0, 4).map((r, i) => `${["🥇", "🥈", "🥉"][i] || "🏅"} ${r.n} ${r.tc}번 잡았어요`).join("\n");
+  const msg = `마지막 술래는 ${tagName(g.it)}!\n같이 놀아서 ${won(prize)}을 받았어요!${best ? "\n제일 많이 잡아서 30원 더 받았어요! 🏆" : ""}`;
+  if (busy) toast(`🏁 술래잡기 끝! +${won(prize)}`); else run(() => say("🏁 술래잡기 끝!", board, msg));
 }
 
 // ───────── 만나기 ─────────
@@ -1227,6 +1339,7 @@ async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 �
   try { await say(f.name, lines[i]); } finally { f.dir = f.face; }
 }
 async function enter(h) {
+  if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 집에 들어갈 수 없어요! 🏃"); }
   Sound.fx("door");
   const r = ROOMS[h.id]; await fade(() => warp(h.id, r.door[0], r.door[1] - 1, 2));
 }
