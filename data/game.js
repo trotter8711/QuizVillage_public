@@ -60,6 +60,7 @@ const HOUSES = [
   { id: "farm", x: 4, y: 31, w: 5, roof: "#d9a441", icon: "🌾", name: "할머니네 농가", wall: "#e8c898" },
   { id: "observatory", x: 12, y: 31, w: 5, roof: "#3d4f8f", icon: "🔭", name: "별빛 천문대", wall: "#e4e8f4" },
   { id: "museum", x: 26, y: 31, w: 5, roof: "#8f7a5a", icon: "🦕", name: "공룡 박물관", wall: "#e8e0d0" },
+  { id: "cousin", x: 34, y: 31, w: 5, roof: "#a8365e", icon: "🎲", name: "사촌 언니네 집", wall: "#fbe4e8" },
 ];
 // 퀴즈를 내는 주민. room: 사는 집, x·y: 집 안에서 서 있는 칸
 const NPCS = [
@@ -116,14 +117,14 @@ const FOLK = [
     ["ruby", "Ruby", 12, 7, { hair: "#1e1a1a", cloth: "#fff0a0", pants: "#e88a4a", style: "bun" }]]
     .map(([id, name, x, y, look]) => ({ id, name, x, y, look, room: "school", kid: true })),
   // 가족 공원
-  { id: "cousin", name: "사촌 언니", box: [24, 44, 33, 48], speed: 2.4, look: { hair: "#3a2624", cloth: "#ff7fa8", pants: "#5a6ad0", long: true, shoe: "#fff", style: "pony" } },
-  { id: "toby", name: "토비", icon: "🐩🤎", x: 26, y: 46, speed: 4.2 },
+  // 사촌 언니네 집
+  { id: "toby", name: "토비", icon: "🐩🤎", room: "cousin", x: 2, y: 6 },
   { id: "kang", name: "외할머니", x: 18, y: 44, prop: { x: 17, y: 44, draw: "basket" }, look: { hair: "#e8e0e8", skin: "#f8d2b0", cloth: "#c07ad0", pants: "#6a5a7a", style: "curly", apron: true } },
-  { id: "gu", name: "외할아버지", x: 21, y: 44, look: { hair: "#d0ccc4", cloth: "#4a8ac0", pants: "#5a5040", stubble: true, hat: { sprite: "cap", color: "#e8853c" } } },
-  { id: "bak", name: "친할아버지", x: 35, y: 45, look: { hair: "#bcb4ac", cloth: "#6aa84a", pants: "#4a4038", style: "spiky", mustache: "#9a928a", glasses: true } },
+  { id: "gu", name: "외할아버지", x: 22, y: 44, look: { hair: "#d0ccc4", cloth: "#4a8ac0", pants: "#5a5040", stubble: true, hat: { sprite: "cap", color: "#e8853c" } } },
+  { id: "bak", name: "친할아버지", x: 34, y: 45, look: { hair: "#bcb4ac", cloth: "#6aa84a", pants: "#4a4038", style: "spiky", mustache: "#9a928a", glasses: true } },
   { id: "kim", name: "친할머니", x: 38, y: 45, prop: { x: 39, y: 45, draw: "rack" }, look: { hair: "#8a6a7a", cloth: "#e85a7a", pants: "#3a3a5a", style: "bun", glasses: true, shoe: "#e0483e" } },
-  { id: "uncle", name: "큰아빠", x: 25, y: 42, face: 3, prop: { x: 26, y: 42, draw: "board" }, look: { hair: "#2a2226", cloth: "#5a6ab0", pants: "#3a3a3a", glasses: true, stubble: true } },
-  { id: "aunt", name: "큰엄마", x: 29, y: 42, look: { hair: "#6a3a2a", cloth: "#f2c84a", pants: "#7a5a9a", long: true, ribbon: false, style: "bun" } },
+  { id: "uncle", name: "큰아빠", room: "cousin", x: 3, y: 4, face: 3, look: { hair: "#2a2226", cloth: "#5a6ab0", pants: "#3a3a3a", glasses: true, stubble: true } },
+  { id: "aunt", name: "큰엄마", room: "cousin", x: 8, y: 3, look: { hair: "#6a3a2a", cloth: "#f2c84a", pants: "#7a5a9a", long: true, ribbon: false, style: "bun" } },
 ].map(f => ({ face: 0, room: "town", ...f, folk: true, dir: f.face || 0, x: f.x ?? (f.route ? f.route[0][0] : f.box[0]), y: f.y ?? (f.route ? f.route[0][1] : f.box[1]), walk: 0, wait: 0, leg: 1, ti: 1 }))
   .map(f => Object.assign(f, { px: f.x, py: f.y, home: [f.x, f.y] }));
 
@@ -156,6 +157,11 @@ const sr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   town.trees = [];
   const park = (x, y) => x >= 16 && x <= 41 && y >= 39 && y <= 49; // 가족 공원은 나무 없이 넓은 잔디밭
   solid(13, 12); town.props.push({ icon: "🎄", x: 13 * T - 1, y: 12 * T - 6, base: 12 * T + 14 }); // 유치원 앞 트리
+  town.decos = [];
+  for (const [e, x, y] of [["🎄", 18, 12], ["🎄", 25, 12], ["⛄", 9, 17], ["⛄", 30, 28], ["⛄", 16, 36], ["⛄", 40, 47], ["🛷", 31, 17], ["🎁", 19, 12], ["🎁", 24, 12]]) { // 겨울 마을 장식
+    if (town.solid[at(x, y)] || "hw".includes(town.kind[at(x, y)]) || [...NPCS, ...FOLK].some(n => n.room === "town" && n.x === x && n.y === y)) continue;
+    solid(x, y); outside.push({ x, y }); town.props.push({ icon: e, x: x * T - 1, y: y * T - 6, base: y * T + 14 }); town.decos.push({ e, x, y });
+  }
   town.props.push({ stand: "mat", x: 17 * T, y: 45 * T, base: 45 * T - 20 });
   const tree = (x, y, k) => { solid(x, y); town.trees.push([x, y]); town.props.push({ img: treeSprite(k), x: x * T - 9, y: y * T - 25, base: y * T + 14 }); };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -176,22 +182,26 @@ const ground = (() => { // 땅은 한 번만 그려 둔다
   const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const X = x * T, Y = y * T, t = k(x, y);
-    R(X, Y, T, T, (x + y) % 2 ? "#8ed36b" : "#88cd66");
-    for (let i = 0; i < 2; i++) { const a = Math.floor(sr() * 13), b = Math.floor(sr() * 13); R(X + a, Y + b, 1, 2, "#6fb552"); R(X + a + 2, Y + b, 1, 2, "#6fb552"); }
-    if (t === "f") for (let i = 0; i < 3; i++) { const a = 2 + Math.floor(sr() * 11), b = 2 + Math.floor(sr() * 10), col = ["#ff7f9f", "#fff", "#ffd84a", "#b48cf0"][Math.floor(sr() * 4)]; R(a + X - 1, b + Y, 3, 1, col); R(a + X, b + Y - 1, 1, 3, col); R(a + X, b + Y, 1, 1, col === "#ffd84a" ? "#e8853c" : "#ffd84a"); R(a + X, b + Y + 2, 1, 2, "#4f9a44"); }
+    R(X, Y, T, T, (x + y) % 2 ? "#eef4fc" : "#e8f0fa"); // 눈밭
+    for (let i = 0; i < 2; i++) { const a = Math.floor(sr() * 13), b = Math.floor(sr() * 13); R(X + a, Y + b, 3, 1, "#d6e2f0"); R(X + a + 1, Y + b - 1, 1, 1, "#fff"); }
+    if (t === "f") { // 눈더미와 반짝이는 눈, 가끔 빨간 열매
+      const a = 2 + Math.floor(sr() * 9), b = 4 + Math.floor(sr() * 8); R(X + a, Y + b, 6, 2, "#d0deee"); R(X + a + 1, Y + b - 1, 4, 1, "#fff");
+      if (sr() < .3) { R(X + a + 1, Y + b - 3, 2, 2, "#2f7a45"); R(X + a + 2, Y + b - 2, 1, 1, "#e0483e"); }
+      else { const c2 = 3 + Math.floor(sr() * 10), d2 = 2 + Math.floor(sr() * 10); R(X + c2, Y + d2 - 1, 1, 3, "#fff"); R(X + c2 - 1, Y + d2, 3, 1, "#fff"); }
+    }
     const edge = (same, base, rim) => {
       R(X, Y, T, T, base);
       const n = same(k(x, y - 1)), s = same(k(x, y + 1)), w = same(k(x - 1, y)), e = same(k(x + 1, y));
       if (!n) R(X, Y, T, 2, rim); if (!s) R(X, Y + 14, T, 2, rim); if (!w) R(X, Y, 2, T, rim); if (!e) R(X + 14, Y, 2, T, rim);
-      const gr = "#8bd069"; if (!n && !w) R(X, Y, 3, 3, gr); if (!n && !e) R(X + 13, Y, 3, 3, gr); if (!s && !w) R(X, Y + 13, 3, 3, gr); if (!s && !e) R(X + 13, Y + 13, 3, 3, gr);
+      const gr = "#e8f0fa"; if (!n && !w) R(X, Y, 3, 3, gr); if (!n && !e) R(X + 13, Y, 3, 3, gr); if (!s && !w) R(X, Y + 13, 3, 3, gr); if (!s && !e) R(X + 13, Y + 13, 3, 3, gr);
     };
     if (t === "p") {
-      edge(q => q === "p" || q === "h", "#f0d9a4", "#d8b877");
-      if (x >= 18 && x <= 25 && y >= 12 && y <= 19) { R(X, Y, T, T, (x + y) % 2 ? "#ead9c0" : "#f5e8d3"); R(X, Y + 15, T, 1, "#d3bd9d"); R(X + 15, Y, 1, T, "#d3bd9d"); }
-      else for (let i = 0; i < 2; i++) R(X + 3 + Math.floor(sr() * 9), Y + 3 + Math.floor(sr() * 9), 2, 1, "#dcc083");
+      edge(q => q === "p" || q === "h", "#d9d2c6", "#f4f8ff"); // 눈을 치운 길 (가장자리엔 눈이 쌓여 있다)
+      if (x >= 18 && x <= 25 && y >= 12 && y <= 19) { R(X, Y, T, T, (x + y) % 2 ? "#d8dde6" : "#e6eaf0"); R(X, Y + 15, T, 1, "#bcc4d0"); R(X + 15, Y, 1, T, "#bcc4d0"); if ((x * 5 + y * 3) % 4 === 0) R(X + 4, Y + 5, 4, 2, "#fff"); }
+      else for (let i = 0; i < 2; i++) { R(X + 3 + Math.floor(sr() * 9), Y + 3 + Math.floor(sr() * 9), 2, 1, "#c4bcae"); R(X + 3 + Math.floor(sr() * 9), Y + 3 + Math.floor(sr() * 9), 2, 1, "#fff"); }
     }
-    if (t === "w") edge(q => q === "w", "#57b5e8", "#3d8fc4");
-    if (t === "s") { edge(q => q === "s", "#a8754a", "#8a5c38"); for (let i = 3; i < 16; i += 5) R(X, Y + i, T, 1, "#8f6040"); }
+    if (t === "w") { edge(q => q === "w", "#a9d8ee", "#f4f8ff"); if (sr() < .35) { const a = 2 + Math.floor(sr() * 8); R(X + a, Y + 5, 5, 1, "#e4f4fc"); R(X + a + 4, Y + 6, 3, 1, "#e4f4fc"); } } // 꽁꽁 언 연못
+    if (t === "s") { edge(q => q === "s", "#a8754a", "#8a5c38"); for (let i = 3; i < 16; i += 5) R(X, Y + i, T, 1, "#8f6040"); R(X + 2 + Math.floor(sr() * 10), Y + 2 + Math.floor(sr() * 10), 2, 1, "#fff"); }
   }
   return c;
 })();
@@ -271,6 +281,13 @@ function lookAt(x, y) {
     if (town.kind[at(x, y)] === "w") return { x, y, name: "연못", act: "들여다보기", say: "물고기들이 헤엄치고 있어. 뻐끔뻐끔!" };
     if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { x, y, name: "소원 분수", act: "소원 빌기", say: "퀴즈를 많이 맞히게 해 주세요!\n…퐁당! 왠지 좋은 일이 생길 것 같아." };
     const pi = PLOTS.findIndex(([a, b]) => a === x && b === y); if (pi >= 0) return plotTarget(pi, x, y);
+    const dc = town.decos.find(d => d.x === x && d.y === y);
+    if (dc) return { x, y, ...{
+      "🎄": { name: "크리스마스 트리", say: ["반짝반짝 크리스마스 트리!\n꼭대기 별이 마을을 환하게 비춰.", "트리 아래에 선물이 잔뜩!\n산타 할아버지가 벌써 다녀가셨나?"] },
+      "⛄": { name: "눈사람", act: "인사하기", say: ["안녕, 눈사람! 당근 코가 멋지다!\n…눈사람이 웃은 것 같아!", "누가 만든 눈사람일까?\n목도리까지 둘러 줬네. 따뜻하겠다!", "눈사람 손이 나뭇가지야.\n추워도 씩씩하게 마을을 지켜 주고 있어!"] },
+      "🛷": { name: "썰매", say: ["빨간 썰매다!\n언덕에서 쌩~ 타면 정말 신나겠다!"] },
+      "🎁": { name: "선물 상자", say: ["'메리 크리스마스!'라고 쓰여 있어.\n무엇이 들어 있을까? 두근두근!"] },
+    }[dc.e] };
     if ((x === 35 && y === 40) || (x === 36 && y === 41)) return { x, y, name: "공룡 화석", act: "살펴보기", say: "우아, 아주아주 오래된 공룡의 흔적이야!" };
   } else if (inRoom()) {
     if (P.map === "home") { const id = S.placed[x + "," + y]; if (id) return { item: itemOf(id), x, y, name: itemOf(id) ? itemOf(id).name : "?", act: "만지기" }; }
@@ -326,9 +343,9 @@ function draw() {
 
   if (inTown) {
     cx.drawImage(ground, 0, 0);
-    cx.fillStyle = "#a8e0fa";
-    for (let y = 19; y <= 24; y++) for (let x = 34; x <= 40; x++) if (town.kind[at(x, y)] === "w" && (x * 7 + y * 5) % 3 === 0) cx.fillRect(x * T + 3 + Math.round(Math.sin(tNow * 1.5 + x + y) * 2), y * T + 7, 6, 1);
-    const f = iconSprite("🐟", 12), ft = tNow * .5; cx.globalAlpha = .55; cx.drawImage(f, Math.round(37 * T + Math.cos(ft) * 28), Math.round(21.6 * T + Math.sin(ft * 2) * 9)); cx.globalAlpha = 1;
+    cx.fillStyle = "#ffffff";
+    for (let y = 19; y <= 24; y++) for (let x = 34; x <= 40; x++) if (town.kind[at(x, y)] === "w" && (x * 7 + y * 5) % 5 === 0 && Math.sin(tNow * 2 + x * 3 + y) > .7) { cx.fillRect(x * T + 7, y * T + 5, 1, 3); cx.fillRect(x * T + 6, y * T + 6, 3, 1); }
+    const f = iconSprite("🐟", 12), ft = tNow * .5; cx.globalAlpha = .3; cx.drawImage(f, Math.round(37 * T + Math.cos(ft) * 28), Math.round(21.6 * T + Math.sin(ft * 2) * 9)); cx.globalAlpha = 1;
     for (const p of town.props) if (p.x < cam.x + vw + 20 && p.x > cam.x - 130 && p.y < cam.y + vh + 20 && p.y > cam.y - 90) ents.push({ b: p.base, f: () => {
       if (p.img) cx.drawImage(p.img, p.x, p.y);
       else if (p.icon) { shadow(p.x + 2, p.y + 4, 14); cx.drawImage(iconSprite(p.icon, 18), p.x, p.y); }
@@ -368,13 +385,13 @@ function draw() {
     } });
   }
   for (const f of Object.values(friends)) if (f.m === here && P.map !== "title") ents.push({ b: f.ry * T + 14, f: () => drawFriend(f, shadow) });
-  if (inTown && ball.on) ents.push({ b: ball.y * T + 12, f: () => { const x = Math.round(ball.x * T), y = Math.round(ball.y * T); if (ball.phase !== "carry") { cx.fillStyle = "#00000030"; cx.fillRect(x + 5, y + 12, 6, 2); } const tb = FOLK.find(f => f.id === "toby"); cx.drawImage(iconSprite("🎾", 8), ball.phase === "carry" ? x + (tb.flip ? 11 : -3) : x + 4, y + 4 - Math.round(ball.z || 0) - (ball.phase === "carry" ? 4 : 0)); } });
   if (inTown) for (const d of doves) if (!d.gone) ents.push({ b: d.y * T + 8, f: () => drawDove(d, shadow) });
   ents.sort((a, b) => a.b - b.b).forEach(e => e.f());
   for (let i = hearts.length - 1; i >= 0; i--) { const h = hearts[i], a = tNow - h.t; if (a < 0) continue; if (a > 1.2) { hearts.splice(i, 1); continue; } cx.globalAlpha = Math.min(1, 1.6 - a); cx.drawImage(iconSprite(h.c, 10), Math.round(h.x * T + 3 + Math.sin(a * 6 + h.k) * 3), Math.round(h.y * T - 10 - a * 18)); cx.globalAlpha = 1; }
   if (myEmote.t > tNow && P.map !== "title") emoteBubble(myEmote.c, Math.round(px), Math.round(py) - 30 - jumpH());
   if (boostUntil > tNow && P.moving && P.map !== "title") { cx.fillStyle = "#ffffffb0"; for (let i = 0; i < 3; i++) { const k = (tNow * 9 + i) % 3; cx.fillRect(Math.round(px + 8 - DX[P.dir] * (6 + k * 3)) + (i - 1) * 3, Math.round(py + 14 - DY[P.dir] * (4 + k * 3)), 2, 2); } }
-  if (inTown) for (const b of flies) { cx.fillStyle = b.c; const o = Math.floor(tNow * 8 + b.p) % 2; const x = Math.round(b.x + Math.sin(tNow * .7 + b.p) * 30), y = Math.round(b.y + Math.sin(tNow * 1.3 + b.p) * 14); cx.fillRect(x - (o ? 2 : 1), y, o ? 2 : 1, 2); cx.fillRect(x + 1, y, o ? 2 : 1, 2); cx.fillStyle = "#3a2430"; cx.fillRect(x, y, 1, 2); }
+  if (inTown) for (const b of flies) { cx.fillStyle = "#fff"; const sx = ((b.x + Math.sin(tNow * .8 + b.p) * 12 - cam.x * .3) % vw + vw) % vw, sy = ((b.y + tNow * b.v - cam.y * .3) % vh + vh) % vh; cx.globalAlpha = b.a; cx.fillRect(Math.round(cam.x + sx), Math.round(cam.y + sy), b.s, b.s); cx.globalAlpha = 1; }
+  if (false) for (const b of flies) { cx.fillStyle = b.c; const o = Math.floor(tNow * 8 + b.p) % 2; const x = Math.round(b.x + Math.sin(tNow * .7 + b.p) * 30), y = Math.round(b.y + Math.sin(tNow * 1.3 + b.p) * 14); cx.fillRect(x - (o ? 2 : 1), y, o ? 2 : 1, 2); cx.fillRect(x + 1, y, o ? 2 : 1, 2); cx.fillStyle = "#3a2430"; cx.fillRect(x, y, 1, 2); }
 
   // DOM 이름표
   for (const { h, e } of labels) {
@@ -402,14 +419,15 @@ function draw() {
   if (t) { const s = `<b></b> · <span></span>`; if (hint.dataset.k !== t.name + t.act) { hint.innerHTML = s; hint.children[0].textContent = t.name; hint.children[1].textContent = `${ui("[Space] ", "")}${t.act}`; hint.dataset.k = t.name + t.act; }
     hint.style.left = css(Math.max(50, Math.min(vw - 50, t.x * T + 8 - cam.x))) + "px"; hint.style.top = css((t.hy ?? t.y) * T - (t.h ? 10 : 26) - cam.y) + "px"; }
 }
-function fountain(x, y) {
-  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(x + a, y + b, w, h); }, f = Math.floor(tNow * 6) % 3;
-  R(2, 24, 36, 3, "#6d7688"); R(0, 26, 40, 14, "#6d7688"); R(1, 25, 38, 14, "#c3cbd8"); R(3, 27, 34, 8, "#57b5e8"); R(1, 37, 38, 3, "#98a2b4");
-  R(17, 8, 6, 22, "#6d7688"); R(18, 8, 4, 22, "#dfe5ee"); R(11, 12, 18, 5, "#6d7688"); R(12, 12, 16, 3, "#dfe5ee");
-  for (let i = 0; i < 3; i++) { const o = (f + i) % 3; R(12 - i, 15 + i * 4 + o, 2, 3, "#d8f3ff"); R(26 + i, 15 + i * 4 + o, 2, 3, "#d8f3ff"); }
-  R(18, 2 + f, 4, 7 - f, "#d8f3ff"); R(16 - f, 5, 2, 2, "#fff"); R(22 + f, 5, 2, 2, "#fff"); R(7 + f * 3, 30, 5, 1, "#d8f3ff"); R(25 - f, 32, 5, 1, "#d8f3ff");
+function fountain(x, y) { // 겨울이라 꽁꽁 언 분수
+  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(x + a, y + b, w, h); }, f = Math.floor(tNow * 2) % 4;
+  R(2, 24, 36, 3, "#6d7688"); R(0, 26, 40, 14, "#6d7688"); R(1, 25, 38, 14, "#c3cbd8"); R(3, 27, 34, 8, "#bfe6f6"); R(1, 37, 38, 3, "#98a2b4");
+  R(5, 28, 8, 1, "#fff"); R(24, 31, 9, 1, "#fff"); R(1, 24, 38, 2, "#f4f8ff"); R(4, 23, 10, 1, "#f4f8ff"); R(26, 23, 9, 1, "#f4f8ff");
+  R(17, 8, 6, 22, "#6d7688"); R(18, 8, 4, 22, "#dfe5ee"); R(11, 12, 18, 5, "#6d7688"); R(12, 12, 16, 3, "#dfe5ee"); R(11, 10, 18, 3, "#f4f8ff"); R(17, 6, 6, 3, "#f4f8ff");
+  for (const [a, h] of [[12, 5], [15, 3], [24, 4], [27, 6]]) R(a, 17, 1, h, "#d8f3ff"); // 고드름
+  R(13 + f * 4, 13, 1, 1, "#fff");
 }
-for (let i = 0; i < 9; i++) flies.push({ x: ri(60, W * T - 60), y: ri(60, H * T - 60), p: i * 1.7, c: pick(["#fff", "#ffd84a", "#ff9fd0"]) });
+for (let i = 0; i < 70; i++) flies.push({ x: ri(0, 2000), y: ri(0, 2000), p: i * 1.7, v: 10 + Math.random() * 16, s: Math.random() < .3 ? 2 : 1, a: .55 + Math.random() * .45 }); // 내리는 눈송이
 
 // ───────── 움직임 ─────────
 const BOX = [.22, .35, .78, .95]; // 발밑의 부딪히는 범위
@@ -454,7 +472,7 @@ function frame(ms) { const dt = Math.min(.05, (ms - last) / 1000 || 0); last = m
 function bgm() {
   if (P.map === "title") return "title";
   if (!$("#fish").classList.contains("hide")) return "pond";
-  if (inRoom()) return P.map;
+  if (inRoom()) return P.map === "cousin" ? "home" : P.map;
   return P.x >= 31 && P.y >= 17 && P.y <= 26 ? "pond" : "town";
 }
 
@@ -609,14 +627,11 @@ function pickSpot(f) {
 function folkMove(dt) {
   if (P.map !== "town" && P.map !== "title") return;
   if (busy && P.map !== "title") { FOLK.forEach(f => f.moving = false); return; }
-  if (ball.on && ball.phase === "fly") { const k = Math.min(1, (tNow - ball.t0) / .7); ball.x = ball.sx + (ball.tx - ball.sx) * k; ball.y = ball.sy + (ball.ty - ball.sy) * k; ball.z = Math.sin(k * Math.PI) * 20; if (k >= 1) { ball.phase = "ground"; ball.z = 0; Sound.fx("blip"); } }
   const me = P.map === "town";
   for (const f of FOLK) {
     f.moving = false;
     if (f.room !== "town") continue;
     if (f.id === "kid") { kidTick(f); continue; }
-    if (f.id === "toby") { tobyTick(f, dt); continue; }
-    if (f.id === "cousin" && cousinTick(f, dt)) continue;
     if (!f.route && !f.box) continue;
     if (me && Math.hypot(P.px - f.px, P.py - f.py) < 1.4) { // 가까이 가면 멈춰서 바라본다
       if (!f.icon) f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0);
@@ -668,7 +683,7 @@ function stand(p) {
     R(13, 10, 5, 3, o); R(14, 10, 3, 2, "#f2d6a8"); R(14, 10, 1, 1, "#e0483e"); R(16, 10, 1, 1, "#3f7fe0"); R(15, 11, 1, 1, "#ffd84a");
   } else if (p.stand === "mat") { // 소풍 돗자리 (5×2칸, 밟고 지나갈 수 있어요)
     R(0, 0, 80, 30, o); for (let y = 1; y < 29; y += 4) for (let x = 1; x < 79; x += 4) R(x, y, 4, 4, ((x + y - 2) / 4) % 2 ? "#e0483e" : "#fff6f0");
-    for (const [e, x, y] of [["🍉", 52, 4], ["🍙", 64, 10], ["🍓", 44, 14], ["🧃", 60, 2]]) cx.drawImage(iconSprite(e, 12), p.x + x, p.y + y);
+    for (const [e, x, y] of [["🍠", 52, 4], ["🍙", 64, 10], ["🍊", 44, 14], ["☕", 60, 2]]) cx.drawImage(iconSprite(e, 12), p.x + x, p.y + y);
   } else if (p.stand === "basket") {
     R(2, 13, 14, 3, "#00000030"); R(3, 0, 12, 1, o); R(2, 1, 1, 6, o); R(15, 1, 1, 6, o);
     R(1, 6, 16, 9, o); R(2, 7, 14, 7, "#c8904a"); for (let x = 3; x < 16; x += 3) R(x, 7, 1, 7, "#a8703a"); R(2, 9, 14, 1, "#a8703a"); R(4, 4, 4, 3, "#e0483e"); R(10, 4, 3, 3, "#ffd84a");
@@ -692,12 +707,12 @@ function stand(p) {
 }
 function folkAct(q) {
   return { mail: S.mail === new Date().toDateString() ? "인사하기" : "편지 받기", jog: "이야기하기", painter: "색깔 놀이", bungeo: "붕어빵 사기", kid: q.hiding ? "찾았다!" : "숨바꼭질", dog: "쓰다듬기", cat: "쓰다듬기",
-    toby: "공 던지기", cousin: q.tag ? "잡았다!" : "같이 놀기", kang: "안기기", gu: "인사하기", bak: "인사하기", kim: S.gran === new Date().toDateString() ? "옷 갈아입기" : "인사하기", uncle: "보드게임", aunt: "인사하기",
+    toby: "공 던지기", kang: "안기기", gu: "인사하기", bak: "인사하기", kim: S.gran === new Date().toDateString() ? "옷 갈아입기" : "인사하기", uncle: "보드게임", aunt: "인사하기",
     maxkid: "가위바위보", ruby: "이야기하기", lily: "노래 듣기", mia: "그림 보기" }[q.id] || "이야기하기";
 }
 function petAnimal(o) {
   if (busy) return;
-  if (o.id === "toby") return tossForToby();
+  if (o.id === "toby") return run(tobyPlay);
   if (o.nap > tNow) { hearts.push({ x: o.px, y: o.py, t: tNow, c: "💤", k: 0 }); return toast("쿨쿨… 나비가 낮잠을 자요. 살금살금~"); }
   o.wait = tNow + 2.5;
   for (let i = 0; i < 3; i++) hearts.push({ x: o.px + (i - 1) * .35, y: o.py, t: tNow + i * .15, c: "❤️", k: i * 2 });
@@ -775,7 +790,6 @@ function kidTick(f) {
 }
 
 // ───────── 가족 공원 ─────────
-const ball = { on: false, x: 0, y: 0, z: 0 };
 const OUTFITS = [
   { id: "santa", name: "빨간 산타 옷", cloth: "#d8303a", pants: "#d8303a", hat: { sprite: "santa" } },
   { id: "elf", name: "초록 요정 옷", cloth: "#3f9a55", pants: "#e0483e" },
@@ -788,69 +802,20 @@ const OUTFITS = [
 ];
 const fly = (c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: P.px + (i - (n - 1) / 2) * .4, y: P.py, t: tNow + i * .15, c, k: i * 2 }); };
 const flyAt = (q, c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: q.px + (i - (n - 1) / 2) * .4, y: q.py, t: tNow + i * .15, c, k: i * 2 }); };
-function throwBall(from, fx, fy, tx, ty) { Object.assign(ball, { on: true, phase: "fly", from, sx: fx, sy: fy, tx, ty, t0: tNow, x: fx, y: fy, z: 0 }); Sound.fx("toss"); }
-const parkOpen = (x, y) => x >= 17 && x <= 40 && y >= 40 && y <= 48 && !town.solid[at(Math.round(x), Math.round(y))];
-// 하늘이가 공을 던지면 토비가 물어 온다
-function tossForToby() {
-  if (ball.on) return toast("토비가 공을 쫓아가는 중이에요! 🎾");
-  let d = 4; const sx = P.px, sy = P.py;
-  while (d > 1 && !parkOpen(sx + DX[P.dir] * d, sy + DY[P.dir] * d)) d -= .5;
-  if (d <= 1) { const a = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]); d = 3; if (!parkOpen(sx + a[0] * 3, sy + a[1] * 3)) return toast("토비: 멍? 공원 쪽으로 던져 줘요!"); throwBall("me", sx, sy, sx + a[0] * 3, sy + a[1] * 3); }
-  else throwBall("me", sx, sy, sx + DX[P.dir] * d, sy + DY[P.dir] * d);
-  toast(pick(["토비: 멍멍! 공이다~!", "토비가 신나서 꼬리를 흔들며 달려가요!", "슝~ 토비: 왈왈! 내가 가져올게요!"]));
-}
-function tobyTick(f, dt) {
-  const cousin = FOLK.find(q => q.id === "cousin"); let goal = null, sp = f.speed;
-  if (ball.on) {
-    if (ball.phase === "fly") goal = [ball.tx, ball.ty];
-    else if (ball.phase === "ground") { goal = [ball.x, ball.y]; if (Math.hypot(f.px - ball.x, f.py - ball.y) < .35) { ball.phase = "carry"; Sound.fx("bark"); } }
-    else {
-      const who = ball.from === "me" ? [P.px, P.py] : [cousin.px, cousin.py]; goal = who; ball.x = f.px; ball.y = f.py;
-      if (Math.hypot(f.px - who[0], f.py - who[1]) < 1) {
-        ball.on = false; f.wait = tNow + 1.2; flyAt(f, "❤️", 2); Sound.fx("bark");
-        if (ball.from === "cousin") cousin.nextThrow = tNow + 2 + Math.random() * 3; else if (P.map === "town") toast(pick(["토비: 멍멍! 또 던져 줘요! 또요, 또!", "토비가 공을 발 앞에 내려놓고 빤히 쳐다봐요. 또 던져 달래요!", "토비: 왈! 한 번만 더~!"]));
-      }
-    }
-  } else if (f.wait < tNow && Math.hypot(f.px - cousin.px, f.py - cousin.py) > 1.6) { goal = [cousin.px + (f.px < cousin.px ? -1 : 1), cousin.py + .3]; sp = 3; } // 사촌 언니 곁에 붙어 다닌다
-  if (goal) { const dx = goal[0] - f.px, dy = goal[1] - f.py, d = Math.hypot(dx, dy); if (d > .05) { const st = Math.min(d, sp * dt); f.px += dx / d * st; f.py += dy / d * st; f.walk += st; f.moving = true; if (Math.abs(dx) > .05) f.flip = dx > 0; } }
-  else if (!ball.on && Math.hypot(P.px - f.px, P.py - f.py) < 2) f.flip = P.px > f.px;
-  f.x = Math.round(f.px); f.y = Math.round(f.py);
-}
-function cousinTick(f, dt) {
-  if (f.tag) { // 술래잡기: 하늘이에게서 도망간다
-    const left = f.tagEnd - tNow, sec = Math.ceil(left);
-    if (P.map !== "town") { f.tag = false; return false; }
-    if (Math.hypot(P.px - f.px, P.py - f.py) < .85) { f.tag = false; run(() => cousinCaught(f, true)); return true; }
-    if (left <= 0) { f.tag = false; run(() => cousinCaught(f, false)); return true; }
-    if (sec !== f.lastSec && (sec % 5 === 0 || sec <= 3)) { f.lastSec = sec; toast(`🏃 사촌 언니를 잡아라! ${sec}초`); }
-    let best = null, bv = -1e9;
-    for (let a = 0; a < 16; a++) {
-      const ang = a / 16 * Math.PI * 2, nx = f.px + Math.cos(ang) * .6, ny = f.py + Math.sin(ang) * .6;
-      if (!parkOpen(nx, ny) || !parkOpen(nx + .4, ny) || !parkOpen(nx - .4, ny)) continue;
-      const v = Math.hypot(nx - P.px, ny - P.py) * 1.2 - Math.hypot(nx - 28.5, ny - 44.5) * .25 + Math.cos(ang - (f.ang || 0)) * .25;
-      if (v > bv) { bv = v; best = ang; }
-    }
-    if (best !== null && Math.hypot(P.px - f.px, P.py - f.py) < 6) {
-      f.ang = best; const st = f.tagSpeed * dt, dx = Math.cos(best), dy = Math.sin(best);
-      f.px += dx * st; f.py += dy * st; f.walk += st; f.moving = true; f.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 0);
-    } else f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0);
-    f.x = Math.round(f.px); f.y = Math.round(f.py); return true;
+let tobyBalls = 0;
+async function tobyPlay() {
+  const t = FOLK.find(q => q.id === "toby"); t.flip = P.px > t.px;
+  flyAt(t, "❤️", 2); Sound.fx("bark");
+  const r = await ask("토비", pick(["멍멍! 왈왈! (꼬리를 붕붕 흔들어요)", "멍! (공을 물고 와서 발 앞에 툭 내려놓아요)", "왈! 왈왈! (방석 위에서 폴짝폴짝 뛰어요)"]), ["공 던져 줄래요!", "쓰다듬을래요", "다음에 놀래요"]);
+  if (r === 1) { flyAt(t, "💕", 3); Sound.fx("good"); return say("", pick(["토비가 벌러덩 누워서 배를 보여 줘요.\n복슬복슬 갈색 털이 정말 부드러워!", "토비가 손을 핥아요. 간지러워! 히히.", "토비가 눈을 스르르 감아요.\n쓰다듬어 주는 게 좋은가 봐요."])); }
+  if (r !== 0) return say("토비", "끼잉… (조금 아쉬운 눈으로 쳐다봐요)");
+  for (let k = 0; k < 5; k++) {
+    Sound.fx("toss"); await wait(450); Sound.fx("bark"); tobyBalls++; flyAt(t, "🎾", 1);
+    const msg = pick(["슝~ 토비가 쏜살같이 달려가서 공을 물어 왔어요!", "토비가 점프해서 공을 한 번에 탁! 잡았어요!", "공이 트리 밑으로 굴러갔는데\n토비가 코로 쏙 꺼내 왔어요!", "토비가 공을 물고 방을 한 바퀴 돌고 왔어요. 신났나 봐요!"]);
+    if (await ask("토비", `${msg}\n(오늘 ${tobyBalls}번 물어 왔어요) 멍멍! 또, 또!`, ["한 번 더!", "이제 그만"]) !== 0) break;
   }
-  // 토비에게 공 던져 주기
-  if (!ball.on && tNow > (f.nextThrow || 3) && f.wait < tNow && Math.hypot(P.px - f.px, P.py - f.py) > 1.6 && Math.abs(f.px - Math.round(f.px)) + Math.abs(f.py - Math.round(f.py)) < .01) {
-    for (let n = 0; n < 10; n++) {
-      const tx = ri(f.box[0], f.box[2]), ty = ri(f.box[1], f.box[3]);
-      if (Math.hypot(tx - f.px, ty - f.py) >= 3 && parkOpen(tx, ty)) { f.dir = Math.abs(tx - f.px) > Math.abs(ty - f.py) ? (tx < f.px ? 1 : 3) : (ty < f.py ? 2 : 0); throwBall("cousin", f.px, f.py, tx, ty); f.wait = tNow + 1.5; f.nextThrow = tNow + 30; return true; }
-    }
-  }
-  return false;
-}
-async function cousinCaught(f, won) {
-  f.dir = (P.dir + 2) % 4;
-  if (won) {
-    S.tagWin++; S.coin += 30; hud(); Sound.fx("good"); flyAt(f, "❤️", 3);
-    await say(f.name, pick([`꺅! 잡혔다! 우리 ${ME.nick} 진짜 빠르다~\n언니가 졌어! 상으로 30원 줄게!`, "으악, 잡혔다! 언니가 일부러 져 준 거 아니다?\n진짜 빨라졌다! 상으로 30원!", `헉헉… ${ME.nick} 달리기 선수 해도 되겠다!\n자, 이긴 상 30원!`]));
-  } else await say(f.name, pick([`메롱~ 언니가 이겼지롱!\n그래도 ${ME.nick} 엄청 빨라졌어. 다시 할래?`, `히히, 못 잡았지?\n${ME.call}, 다음엔 붕어빵 먹고 와 봐! 엄청 빨라진대!`]));
+  flyAt(t, "❤️", 3);
+  await say("토비", "헥헥… 멍! (공을 꼭 껴안고 방석에 누워요)\n토비는 공놀이가 세상에서 제일 좋대요!");
 }
 const BOARD_FACTS = [
   "문어는 심장이 세 개나 있대.\n파란 피가 흐른다는 것도 알고 있었니?",
@@ -867,18 +832,6 @@ const BOARD_FACTS = [
 const FOODS = [["🍊", "새콤달콤 귤"], ["🍓", "빨간 딸기"], ["🍠", "따끈한 군고구마"], ["🌰", "고소한 군밤"], ["🍡", "쫀득한 떡"], ["🍌", "노란 바나나"], ["🍎", "아삭한 사과"], ["🍦", "시원한 아이스크림"], ["🌽", "찰옥수수"], ["🍪", "바삭한 쿠키"], ["🍙", "할아버지표 주먹밥"], ["🍇", "달콤한 포도"]];
 // 가족과 반 친구들의 이야기 (이름 → 대화)
 const FAMILY_TALK = {
-  async cousin(f) {
-    if (f.tag) { f.tag = false; return cousinCaught(f, true); }
-    const r = await ask(f.name, pick([`${ME.call}! 언니랑 놀자~ 뭐 하고 놀까?`, `우리 ${ME.nick} 왔다! 언니가 제일 재밌는 거 해 줄게!`, `${ME.call}, 언니 오늘 줄넘기 백 번 했다? 히히.\n우리 뭐 하고 놀까?`]), ["술래잡기 할래요!", "토비랑 공놀이 할래요!", "다음에 할래요"]);
-    if (r === 0) {
-      await say(f.name, "좋아! 언니가 도망갈게.\n25초 안에 언니를 잡아 봐! 준비~ 시작!");
-      Object.assign(f, { tag: true, tagEnd: tNow + 25.5, tagSpeed: 3.5 + (S.shoes ? 2 : 0), lastSec: 0, goal: null, wait: 0 });
-      toast("🏃 사촌 언니를 잡아라! 25초");
-    } else if (r === 1) {
-      await say(f.name, "토비는 공놀이를 세상에서 제일 좋아해!\n토비 앞에 가서 공을 던져 줘~ 계속 또 던져 달라고 할걸?");
-      if (!ball.on) tossForToby();
-    } else await say(f.name, "응! 이따가 꼭 같이 놀자~ 언니 여기 있을게!");
-  },
   async kang(f) {
     flyAt(f, "❤️", 4); Sound.fx("good");
     await say(f.name, pick([

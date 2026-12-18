@@ -128,17 +128,33 @@ function iconSprite(emoji, size = 18) {
 
 function disc(g, cx, cy, r, col) { g.fillStyle = col; for (let y = -r; y <= r; y++) { const w = Math.floor(Math.sqrt(r * r + r * .6 - y * y)); g.fillRect(cx - w, cy + y, w * 2 + 1, 1); } }
 
+// 겨울 나무: 0 눈 덮인 전나무, 1 전구를 단 전나무, 2 눈꽃이 핀 둥근 나무
 function treeSprite(kind) {
-  const [c, g] = mk(34, 40), o = "#2c4a2c";
-  const [a, b, hi] = [["#3f9a4a", "#58b85a", "#86d873"], ["#4d8f3a", "#74b44a", "#a8d868"], ["#e88aa8", "#f7aac2", "#ffd3e0"]][kind];
-  const ol = kind === 2 ? "#9a4a68" : o;
-  g.fillStyle = "#4a2f22"; g.fillRect(13, 26, 8, 13); g.fillStyle = "#8a5a3a"; g.fillRect(14, 26, 6, 12); g.fillStyle = "#a87850"; g.fillRect(15, 27, 2, 10);
-  const blobs = [[10, 20, 8], [23, 20, 8], [17, 11, 9], [17, 22, 8]];
-  blobs.forEach(([x, y, r]) => disc(g, x, y, r + 1, ol));
-  blobs.forEach(([x, y, r]) => disc(g, x, y, r, a));
-  [[10, 18, 6], [23, 18, 6], [17, 9, 7], [17, 19, 6]].forEach(([x, y, r]) => disc(g, x, y, r, b));
-  [[14, 6, 3], [7, 15, 2], [21, 15, 2]].forEach(([x, y, r]) => disc(g, x, y, r, hi));
-  if (kind === 1) for (const [x, y] of [[9, 22], [17, 16], [25, 21], [19, 25]]) { g.fillStyle = "#8a2a2a"; g.fillRect(x, y, 4, 4); g.fillStyle = "#e8453c"; g.fillRect(x, y, 3, 3); g.fillStyle = "#ffb0a0"; g.fillRect(x, y, 1, 1); }
+  const [c, g] = mk(34, 40), R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  if (kind === 2) {
+    R(13, 26, 8, 13, "#4a2f22"); R(14, 26, 6, 12, "#7a5a4a"); R(15, 27, 2, 10, "#9a7a68");
+    const blobs = [[10, 20, 8], [23, 20, 8], [17, 11, 9], [17, 22, 8]];
+    blobs.forEach(([x, y, r]) => disc(g, x, y, r + 1, "#5a6a8a"));
+    blobs.forEach(([x, y, r]) => disc(g, x, y, r, "#cfdcef"));
+    [[10, 18, 6], [23, 18, 6], [17, 9, 7], [17, 19, 6]].forEach(([x, y, r]) => disc(g, x, y, r, "#e8f0fa"));
+    [[14, 6, 3], [7, 15, 2], [21, 15, 2]].forEach(([x, y, r]) => disc(g, x, y, r, "#fff"));
+    return c;
+  }
+  R(14, 30, 6, 9, "#4a2f22"); R(15, 30, 4, 8, "#8a5a3a");
+  const tiers = [[3, 14, 11], [10, 13, 10], [17, 16, 13]]; // [꼭대기 y, 반너비, 높이] 위에서부터
+  for (const [k, [top, hw, h]] of [[2, tiers[2]], [1, tiers[1]], [0, tiers[0]]]) {
+    for (let y = 0; y < h; y++) {
+      const w = Math.max(1, Math.round(hw * (y + 1) / h)), yy = top + y;
+      R(17 - w - 1, yy, w * 2 + 2, 1, "#1f3a2a"); R(17 - w, yy, w * 2, 1, y > h - 3 ? "#2f6a42" : "#3f8a50");
+      if (y < h * .45) R(17 - Math.max(1, w - 1), yy, Math.max(1, w - 1) * 2, 1, "#fff"); // 위쪽은 눈
+      else if (y < h * .6 && (y + k) % 2) R(17 - w + 1, yy, 3, 1, "#fff");
+    }
+    R(17 - hw, top + h - 2, 3, 2, "#fff"); R(17 + hw - 3, top + h - 2, 3, 2, "#fff"); // 가지 끝에 쌓인 눈
+  }
+  if (kind === 1) {
+    for (const [x, y, col] of [[12, 15, "#ff4f5f"], [21, 14, "#ffd84a"], [9, 23, "#4fc4ff"], [17, 21, "#ff9fd0"], [25, 24, "#ff4f5f"], [7, 29, "#ffd84a"], [15, 28, "#4fc46a"], [24, 30, "#4fc4ff"]]) { R(x, y, 2, 2, col); R(x, y, 1, 1, "#fff"); }
+    R(16, 0, 2, 4, "#ffd84a"); R(15, 1, 4, 2, "#ffd84a"); // 꼭대기 별
+  }
   return c;
 }
 
@@ -154,11 +170,18 @@ function houseSprite(w, roof, icon, wall = "#fbeccb") {
   }
   for (let y = 4; y < wy - 1; y += 7) for (let x = 14 + (y % 2 ? 4 : 0); x < W - 8; x += 9) R(x, y, 1, 6, dk);
   R(W - 18, 0, 9, 12, o); R(W - 17, 1, 7, 10, "#c98a6a"); R(W - 17, 1, 7, 2, "#efe6dc");
+  for (let y = 1; y < 14; y++) { // 지붕에 소복이 쌓인 눈
+    const ins = Math.max(0, Math.round((wy - y) * .34) - 4), x = ins + 1, ww = W + 4 - ins * 2;
+    R(x, y, ww, 1, y < 11 ? "#f4f8ff" : "#dfe8f6");
+  }
+  for (let x = 6; x < W; x += 5) { const ins = Math.max(0, Math.round((wy - 13) * .34) - 4); if (x > ins && x < W + 6 - ins) R(x, 13, 3, 1 + (x * 7) % 3, "#f4f8ff"); } // 눈 고드름
+  R(W - 18, -1, 9, 3, "#f4f8ff");
+  for (let x = 4, k = 0; x < W + 2; x += 5, k++) { R(x, wy - 2, 1, 2, "#3a3a3a"); R(x - 1, wy, 3, 3, ["#ff4f5f", "#ffd84a", "#4fc46a", "#4fc4ff"][k % 4]); R(x - 1, wy, 1, 1, "#fff"); } // 처마 전구
   const dx = 3 + ((w - 1) / 2) * T;
-  R(dx, H - 23, 16, 23, o); R(dx + 1, H - 22, 14, 22, "#a8683c"); R(dx + 3, H - 20, 10, 8, "#c98a55"); R(dx + 3, H - 10, 10, 8, "#c98a55"); R(dx + 11, H - 12, 2, 2, "#ffd84a");
+  R(dx, H - 23, 16, 23, o); R(dx + 1, H - 22, 14, 22, "#a8683c"); R(dx + 3, H - 20, 10, 8, "#c98a55"); R(dx + 3, H - 10, 10, 8, "#c98a55"); R(dx + 11, H - 12, 2, 2, "#ffd84a"); disc(g, dx + 8, H - 16, 4, "#2f7a45"); disc(g, dx + 8, H - 16, 2, "#a8683c"); R(dx + 6, H - 13, 4, 2, "#e0483e");
   for (const x of w >= 7 ? [10, 30, W - 38, W - 18] : [12, W - 20]) {
     R(x, H - 25, 14, 13, o); R(x + 1, H - 24, 12, 11, "#8fd4f2"); R(x + 1, H - 24, 12, 3, "#cdeffc"); R(x + 6, H - 24, 2, 11, "#fff"); R(x + 1, H - 19, 12, 1, "#fff");
-    R(x - 1, H - 12, 16, 3, "#b4713f"); for (let i = 0; i < 4; i++) R(x + i * 4, H - 14, 3, 2, ["#ff6f7f", "#ffd84a", "#fff", "#ff9fd0"][i]);
+    R(x - 1, H - 12, 16, 3, "#b4713f"); R(x - 1, H - 14, 16, 2, "#f4f8ff"); R(x + 1, H - 24, 3, 2, "#f4f8ff"); R(x + 10, H - 24, 3, 1, "#f4f8ff");
   }
   const sx = dx - 3, sy = 11; // 간판
   R(sx, sy, 22, 22, o); R(sx + 1, sy + 1, 20, 20, "#fff6dc"); g.drawImage(iconSprite(icon, 18), sx + 2, sy + 2);

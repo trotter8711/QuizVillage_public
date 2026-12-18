@@ -22,8 +22,13 @@ const Sound = (() => {
         "G4 - E5 - D5 - C5 - G4 - - - - - - - G4 - E5 - D5 - C5 - A4 - - - - - A4 - " +
         "A4 - F5 - E5 - D5 - G5 - G5 - G5 - G5 G5 A5 - G5 - F5 - D5 - C5 - - - G5 - - -",
       bass: "C C C C F C G G C C C C F C G C C C C F F G G C C C C F F G G C" },
-    // 퀴즈마을 산책 (이 게임을 위해 새로 지은 곡). 마을
-    town: { beat: .14, mel: "C5 - E5 G5 - - E5 - / D5 - G5 - B4 - D5 - / C5 - E5 A5 - - G5 - / F5 - E5 - D5 - - - / E5 - G5 C6 - - B5 - / A5 - G5 - D5 - G5 - / A5 G5 F5 E5 D5 - C5 - / D5 - E5 - C5 - - -",
+    // 위 위시 유 어 메리 크리스마스 (영국 옛 캐럴). 겨울 마을
+    town: { beat: .15, bar: 6, bells: true, pat: [0, -1, 2, -1, 1, -1],
+      mel: "- - - - G4 - / C5 - C5 D5 C5 B4 / A4 - A4 - A4 - / D5 - D5 E5 D5 C5 / B4 - G4 - G4 - / E5 - E5 F5 E5 D5 / C5 - A4 - G4 G4 / A4 - D5 - B4 - / C5 - - - G4 - / " +
+        "C5 - C5 D5 C5 B4 / A4 - A4 - A4 - / D5 - D5 E5 D5 C5 / B4 - G4 - G4 - / E5 - E5 F5 E5 D5 / C5 - A4 - G4 G4 / A4 - D5 - B4 - / C5 - - - - -",
+      bass: "- C F G Em Am F G C C F G Em Am F G C" },
+    // 퀴즈마을 산책 (이 게임을 위해 새로 지은 곡). 예전 마을 음악
+    walk: { beat: .14, mel: "C5 - E5 G5 - - E5 - / D5 - G5 - B4 - D5 - / C5 - E5 A5 - - G5 - / F5 - E5 - D5 - - - / E5 - G5 C6 - - B5 - / A5 - G5 - D5 - G5 - / A5 G5 F5 E5 D5 - C5 - / D5 - E5 - C5 - - -",
       bass: "C G Am F C Dm G C" },
     // 브람스의 자장가 (1868). 하늘이네 집
     home: { beat: .21, bar: 6, lead: "triangle", vol: .07, pat: [0, -1, 2, -1, 1, -1],
