@@ -1,0 +1,1587 @@
+"use strict";
+// ───────── 공통 ─────────
+const $ = s => document.querySelector(s);
+const rnd = n => Math.floor(Math.random() * n);
+const ri = (a, b) => a + rnd(b - a + 1);
+const pick = a => a[rnd(a.length)];
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; };
+const won = n => n.toLocaleString("ko-KR") + "원";
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function josa(w, pair) { // 받침에 맞는 조사 붙이기 (숫자도 가능)
+  w = String(w); const [a, b] = pair.split("/"), l = w[w.length - 1], c = l.charCodeAt(0) - 0xac00;
+  return w + ((c >= 0 && c < 11172 && c % 28) || "013678".includes(l) ? a : b);
+}
+// 터치 기기면 화면 버튼과 안내 문구를 핸드폰용으로 바꾼다
+let touch = matchMedia("(pointer: coarse)").matches;
+const ui = (pc, phone) => touch ? phone : pc;
+function setTouch(v) { touch = v; document.body.classList.toggle("touch", v); const t = $("#title .tip"); if (t) t.textContent = ui("방향키로 고르고 Space 키로 정해요", "톡 눌러서 골라요"); }
+const portrait = () => innerWidth < innerHeight;
+const DX = [0, -1, 0, 1], DY = [1, 0, -1, 0];
+const TITLES = ["퀴즈 새내기", "호기심 꼬마", "똑똑 새싹", "척척 탐험가", "생각 발전소", "지혜의 기사", "퀴즈 마법사", "만물박사", "퀴즈 영웅", "퀴즈 대왕"];
+const LOOKS = [
+  { hair: "#5a3726", cloth: "#e8534a", pants: "#46588f" },
+  { hair: "#33303c", cloth: "#4a90e2", pants: "#5d5348" },
+  { hair: "#7a4a2a", cloth: "#f7a8c4", pants: "#8a6fc0", long: true, ribbon: true },
+  { hair: "#44302c", cloth: "#ffc93c", pants: "#4d8f5a", long: true },
+];
+// 직접 정한 이름에 맞춰 "민준이", "민준아", "수아", "수아야"처럼 부른다
+const ME = {
+  get name() { return S.name || CONFIG.name; },
+  get known() { return this.name === CONFIG.name || this.name === CONFIG.nick; },
+  tail(a, b) { const c = this.name.charCodeAt(this.name.length - 1) - 0xac00; return c >= 0 && c < 11172 ? this.name + (c % 28 ? a : b) : this.name; },
+  get nick() { return this.known ? CONFIG.nick : this.tail("이", ""); },
+  get call() { return this.known ? CONFIG.call : this.tail("아", "야"); },
+};
+const ALL = Object.entries(ITEMS).flatMap(([type, list]) => list.map(i => ({ ...i, type })));
+const itemOf = id => ALL.find(i => i.id === id);
+
+// ───────── 저장 ─────────
+const KEY = "quiz-village-v1";
+const PLOTS = [[8, 40], [10, 40], [12, 40], [8, 42], [10, 42], [12, 42]]; // 텃밭 칸
+const fresh = () => ({ name: "", look: 0, coin: 0, exp: 0, lv: 1, combo: 0, own: [], hat: null, pet: null, shoes: false, placed: {}, stat: {}, used: {}, gift: "", music: true, done: false, fish: {}, fishDone: false, mail: "", bun: "", found: 0, clothes: [], outfit: null, gran: "", tagWin: 0, plots: PLOTS.map(() => ({ c: null })), veg: [], cropBook: {}, cropGold: {}, seeds: {}, cake: false, room: "", x: 6, y: 13 });
+let S = fresh();
+function save() { try { const h = HOUSES.find(h => h.id === P.map); [S.x, S.y] = P.map === "town" ? [P.x, P.y] : h ? [h.door[0], h.door[1] + 1] : [6, 13]; localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
+function load() { try { const d = JSON.parse(localStorage.getItem(KEY)); return d ? { ...fresh(), ...d } : null; } catch (e) { return null; } }
+
+// ───────── 마을 지도 ─────────
+const W = 44, H = 52;
+const town = { w: W, h: H, solid: new Uint8Array(W * H), kind: new Array(W * H).fill("g"), props: [] };
+const at = (x, y) => y * W + x;
+// 집은 모두 문을 열고 들어갈 수 있어요. 집 안 모습은 data/rooms.js 에서 꾸며요
+const HOUSES = [
+  { id: "home", x: 4, y: 8, w: 5, roof: "#e8635a", icon: "🏠", get name() { return ME.nick + "네 집"; } },
+  { id: "school", x: 10, y: 8, w: 9, roof: "#4f86d9", icon: "🏫", name: "새싹 유치원" },
+  { id: "library", x: 26, y: 8, w: 5, roof: "#8a6fc0", icon: "📚", name: "도서관" },
+  { id: "toy", x: 34, y: 8, w: 5, roof: "#f2a33c", icon: "🧸", name: "장난감 가게" },
+  { id: "hall", x: 20, y: 2, w: 5, roof: "#c0504a", icon: "🏛️", name: "마을회관", wall: "#f4e4c4" },
+  { id: "hat", x: 4, y: 20, w: 5, roof: "#e87aa4", icon: "🎩", name: "모자 가게" },
+  { id: "pet", x: 12, y: 20, w: 5, roof: "#55b075", icon: "🐶", name: "펫 가게" },
+  { id: "bakery", x: 26, y: 20, w: 5, roof: "#b9784a", icon: "🍞", name: "빵집" },
+  { id: "farm", x: 4, y: 31, w: 5, roof: "#d9a441", icon: "🌾", name: "할머니네 농가", wall: "#e8c898" },
+  { id: "observatory", x: 12, y: 31, w: 5, roof: "#3d4f8f", icon: "🔭", name: "별빛 천문대", wall: "#e4e8f4" },
+  { id: "museum", x: 26, y: 31, w: 5, roof: "#8f7a5a", icon: "🦕", name: "공룡 박물관", wall: "#e8e0d0" },
+];
+// 퀴즈를 내는 주민. room: 사는 집, x·y: 집 안에서 서 있는 칸
+const NPCS = [
+  { id: "mayor", name: "촌장님", sub: "common", tag: "상식 퀴즈", room: "hall", x: 6, y: 2, look: { hair: "#f4f0ea", cloth: "#7a5fb0", pants: "#4c3d66", beard: "#fffaf2", style: "bald" },
+    hi: `오, {call}! 우리 마을에서는 아는 것이 곧 용돈이란다. 허허허!` },
+  { id: "teacher", name: "Sunny Teacher", sub: "math", tag: "수학 퀴즈", room: "school", x: 4, y: 2, look: { hair: "#c8864a", cloth: "#d9435a", pants: "#3f8f5a", long: true, glasses: true, ribbon: true },
+    hi: "안녕, {call}! 나는 Sunny 선생님이야.\n숫자는 우리 친구! 천천히 생각하면 다 풀 수 있어." },
+  { id: "lib", name: "사서 누리", sub: "korean", tag: "국어 퀴즈", room: "library", x: 5, y: 2, look: { hair: "#8a4a3a", cloth: "#f0e6d8", pants: "#7a4a6a", style: "bun" },
+    hi: "쉿! 도서관에서는 작은 목소리로~ 재미있는 우리말 퀴즈가 있단다." },
+  { id: "baker", name: "빵집 아저씨", sub: "money", tag: "물건값 퀴즈", room: "bakery", x: 5, y: 2, look: { hair: "#6a4632", cloth: "#e98b4a", pants: "#5d5348", apron: true, mustache: "#5a3a26", hat: { sprite: "chef" } },
+    hi: "갓 구운 빵 냄새 좋지? 빵값 계산 좀 도와주겠니?" },
+  { id: "star", name: "별박사", sub: "science", tag: "과학 퀴즈", room: "observatory", x: 5, y: 3, look: { hair: "#5fa8d8", cloth: "#f4f6fa", pants: "#4a5a7a", glasses: true, style: "spiky" },
+    hi: "우주는 넓고 궁금한 건 많지! 과학 실험… 아니, 과학 퀴즈 시작해 볼까?" },
+  { id: "Jack", name: "Jack Teacher", sub: "english", tag: "영어 퀴즈", room: "school", x: 14, y: 2, look: { hair: "#241a16", skin: "#b07a52", cloth: "#2c5fb8", pants: "#3a4a6a", tee: "#fff", trim: "#2a1d18", style: "quiff", shoe: "#f4f6fa" },
+    hi: "Hello, {name}! I'm Jack. Let's have fun with English!" },
+  { id: "farmer", name: "농부 할머니", sub: "nature", tag: "동물·식물 퀴즈", room: "farm", x: 5, y: 3, look: { hair: "#d8d4d0", cloth: "#7fa858", pants: "#6a5a46", long: true, hat: { sprite: "straw" } },
+    hi: "아이고, 우리 강아지 왔네! 동물이랑 채소 이야기 좀 들어 볼래?" },
+  { id: "fisher", name: "낚시꾼 삼촌", sub: "riddle", tag: "수수께끼", room: "town", x: 33, y: 22, face: 3, look: { hair: "#4a3a32", skin: "#e8b48a", cloth: "#4a7ab8", pants: "#6a6a52", stubble: true, hat: { sprite: "cap", color: "#5f9a6a" } },
+    hi: "{call}, 연못에서 같이 낚시할래?\n심심하면 수수께끼도 내 줄게. 히히." },
+  { id: "dino", name: "공룡 탐험가", sub: "dino", tag: "공룡 퀴즈", room: "museum", x: 9, y: 3, look: { hair: "#7a4a2a", skin: "#f2c8a0", cloth: "#c8a86a", pants: "#7a6240", hat: { sprite: "dino" } },
+    hi: "크아앙! 놀랐지? 박물관에 새 공룡 화석이 들어왔어!" },
+].map(n => ({ face: 0, ...n, dir: n.face || 0, rest: 0, fishRest: 0 }));
+const SUBNAME = Object.fromEntries(NPCS.map(n => [n.sub, n.tag]));
+// 가게 주인: 말을 걸면 가게 물건을 보여 준다
+const KEEPERS = [
+  { id: "toyk", name: "장난감 가게 주인", room: "toy", shop: "toy", x: 5, y: 2, look: { hair: "#e0583e", cloth: "#ffd84a", pants: "#3f7fe0", style: "pony" },
+    hi: "어서 오렴! 신나는 장난감이 가득하단다." },
+  { id: "hatk", name: "모자 가게 주인", room: "hat", shop: "hat", x: 5, y: 2, look: { hair: "#2f2a33", cloth: "#e87aa4", pants: "#4a4a6a", long: true, hat: { sprite: "wizard", color: "#b8507a" } },
+    hi: "어서 와요~ 멋쟁이 손님! 천천히 둘러봐요." },
+  { id: "petk", name: "펫 가게 주인", room: "pet", shop: "pet", x: 5, y: 2, look: { hair: "#4a3020", skin: "#c68a5a", cloth: "#55b075", pants: "#4a5068", style: "curly" },
+    hi: "쉿, 아기 동물들이 자고 있어요. 친구를 찾아볼래요?" },
+].map(k => ({ ...k, dir: 0, face: 0 }));
+// 마을을 오가는 재미있는 이웃과 동물들. route: 왔다 갔다 하는 길, box: 어슬렁거리는 범위, prop: 옆에 둔 물건
+const FOLK = [
+  { id: "mail", name: "우체부 아저씨", route: [[4, 16], [19, 16], [19, 19], [24, 19], [24, 16], [39, 16]], speed: 2.2,
+    look: { hair: "#3a2a20", skin: "#f0c49a", cloth: "#d94a3e", pants: "#2f3a5a", hat: { sprite: "cap", color: "#c43a30" } } },
+  { id: "jog", name: "조깅 할아버지", route: [[4, 27], [39, 27]], speed: 3.2,
+    look: { hair: "#e8e4de", cloth: "#f07a3a", pants: "#e86a2a", style: "bald", mustache: "#f4f0ea", shoe: "#fff", hat: { sprite: "band", color: "#3fb0e0" } } },
+  { id: "painter", name: "화가 언니", x: 25, y: 13, face: 1, prop: { x: 24, y: 13, draw: "easel" },
+    look: { hair: "#d86a4a", cloth: "#7fc8c0", pants: "#5a4a7a", long: true, hat: { sprite: "beret", color: "#3a3a6a" } } },
+  { id: "bungeo", name: "붕어빵 할아버지", x: 18, y: 13, face: 3, prop: { x: 19, y: 13, draw: "cart" },
+    look: { hair: "#bcb8b0", skin: "#eab88e", cloth: "#8a5a3a", pants: "#4a4038", apron: true, glasses: true, mustache: "#d8d4d0" } },
+  { id: "kid", name: "콩이", x: 20, y: 18,
+    look: { hair: "#1e1a1a", cloth: "#b48cf0", pants: "#3f7fe0", shoe: "#ff6f91", hat: { sprite: "bunny" } } },
+  { id: "dog", name: "바둑이", icon: "🐕", box: [18, 12, 25, 19], speed: 2.6 },
+  { id: "cat", name: "나비", icon: "🐈", box: [24, 24, 33, 27], speed: 1.4 },
+  // 새싹 유치원 A반 친구들 (책상 뒤에 서 있어요)
+  ...[["leo", "Leo", 3, 4, { hair: "#5a3726", cloth: "#3fa0e0", pants: "#2f3a5a", style: "spiky", shoe: "#e0483e" }],
+    ["mia", "Mia", 6, 4, { hair: "#e8b84a", cloth: "#9ad46a", pants: "#6a4a8a", style: "curly" }],
+    ["lily", "Lily", 12, 4, { hair: "#f4e8b8", cloth: "#7fc8f0", pants: "#4a6ab0", long: true, ribbon: true }],
+    ["noah", "Noah", 15, 4, { hair: "#2a2026", skin: "#e8b48a", cloth: "#f2a33c", pants: "#4a5a4a", hat: { sprite: "cap", color: "#3f7fe0" } }],
+    ["maxkid", "Max", 3, 7, { hair: "#8a4a2a", cloth: "#e0483e", pants: "#30303a", glasses: true }],
+    ["zoe", "Zoe", 6, 7, { hair: "#3a2a24", cloth: "#f8a8d0", pants: "#c05a8a", style: "pony", ribbon: true }],
+    ["ruby", "Ruby", 12, 7, { hair: "#1e1a1a", cloth: "#fff0a0", pants: "#e88a4a", style: "bun" }]]
+    .map(([id, name, x, y, look]) => ({ id, name, x, y, look, room: "school", kid: true })),
+  // 가족 공원
+  { id: "cousin", name: "사촌 언니", box: [24, 44, 33, 48], speed: 2.4, look: { hair: "#3a2624", cloth: "#ff7fa8", pants: "#5a6ad0", long: true, shoe: "#fff", style: "pony" } },
+  { id: "toby", name: "토비", icon: "🐩🤎", x: 26, y: 46, speed: 4.2 },
+  { id: "kang", name: "외할머니", x: 18, y: 44, prop: { x: 17, y: 44, draw: "basket" }, look: { hair: "#e8e0e8", skin: "#f8d2b0", cloth: "#c07ad0", pants: "#6a5a7a", style: "curly", apron: true } },
+  { id: "gu", name: "외할아버지", x: 21, y: 44, look: { hair: "#d0ccc4", cloth: "#4a8ac0", pants: "#5a5040", stubble: true, hat: { sprite: "cap", color: "#e8853c" } } },
+  { id: "bak", name: "친할아버지", x: 35, y: 45, look: { hair: "#bcb4ac", cloth: "#6aa84a", pants: "#4a4038", style: "spiky", mustache: "#9a928a", glasses: true } },
+  { id: "kim", name: "친할머니", x: 38, y: 45, prop: { x: 39, y: 45, draw: "rack" }, look: { hair: "#8a6a7a", cloth: "#e85a7a", pants: "#3a3a5a", style: "bun", glasses: true, shoe: "#e0483e" } },
+  { id: "uncle", name: "큰아빠", x: 25, y: 42, face: 3, prop: { x: 26, y: 42, draw: "board" }, look: { hair: "#2a2226", cloth: "#5a6ab0", pants: "#3a3a3a", glasses: true, stubble: true } },
+  { id: "aunt", name: "큰엄마", x: 29, y: 42, look: { hair: "#6a3a2a", cloth: "#f2c84a", pants: "#7a5a9a", long: true, ribbon: false, style: "bun" } },
+].map(f => ({ face: 0, room: "town", ...f, folk: true, dir: f.face || 0, x: f.x ?? (f.route ? f.route[0][0] : f.box[0]), y: f.y ?? (f.route ? f.route[0][1] : f.box[1]), walk: 0, wait: 0, leg: 1, ti: 1 }))
+  .map(f => Object.assign(f, { px: f.x, py: f.y, home: [f.x, f.y] }));
+
+let seed = 20;
+const sr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+(function buildTown() {
+  const fill = (x0, y0, x1, y1, k) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) town.kind[at(x, y)] = k; };
+  const ROADS = [15, 26, 37]; // 가로로 난 큰길
+  for (const r of ROADS) fill(3, r, 40, r + 1, "p");
+  fill(21, 6, 22, 41, "p"); fill(18, 12, 25, 19, "p"); fill(20, 6, 24, 7, "p");
+  for (const h of HOUSES) {
+    const dx = h.x + (h.w - 1) / 2; h.door = [dx, h.y + 3];
+    fill(dx, h.y + 4, dx, ROADS.find(r => r > h.y + 3), "p");
+    for (let y = h.y; y < h.y + 4; y++) for (let x = h.x; x < h.x + h.w; x++) { town.solid[at(x, y)] = 1; town.kind[at(x, y)] = "h"; }
+    town.props.push({ img: houseSprite(h.w, h.roof, h.icon, h.wall), x: h.x * T - 3, y: h.y * T - 10, base: (h.y + 4) * T - 2 });
+  }
+  fill(34, 20, 40, 23, "w"); fill(35, 19, 39, 24, "w");
+  fill(6, 40, 14, 42, "s");
+  const solid = (x, y) => { town.solid[at(x, y)] = 1; };
+  for (let i = 0; i < W * H; i++) if (town.kind[i] === "w") town.solid[i] = 1;
+  PLOTS.forEach(([x, y]) => solid(x, y)); // 하늘이 텃밭 (그림은 drawPlot)
+  [[21, 15], [22, 15], [21, 16], [22, 16]].forEach(p => solid(...p));
+  town.props.push({ fountain: true, x: 21 * T - 4, y: 15 * T - 12, base: 17 * T - 1 });
+  [[35, 40], [36, 41]].forEach(p => solid(...p));
+  const outside = [...NPCS, ...FOLK].filter(n => n.room === "town" && !n.route && !n.box); outside.forEach(n => solid(n.x, n.y)); // 마을에 나와 있는 주민 (낚시꾼 삼촌, 화가 언니…)
+  for (const f of FOLK) if (f.prop) { solid(f.prop.x, f.prop.y); outside.push(f.prop); town.props.push({ stand: f.prop.draw, x: f.prop.x * T, y: f.prop.y * T, base: f.prop.y * T + 14 }); }
+  town.props.push({ icon: "🦴", x: 35 * T - 2, y: 40 * T - 4, base: 41 * T }, { icon: "🥚", x: 36 * T - 2, y: 41 * T - 4, base: 42 * T });
+  // 나무와 꽃
+  const free = (x, y) => town.kind[at(x, y)] === "g" && !town.solid[at(x, y)];
+  town.trees = [];
+  const park = (x, y) => x >= 16 && x <= 41 && y >= 39 && y <= 49; // 가족 공원은 나무 없이 넓은 잔디밭
+  solid(13, 12); town.props.push({ icon: "🎄", x: 13 * T - 1, y: 12 * T - 6, base: 12 * T + 14 }); // 유치원 앞 트리
+  town.props.push({ stand: "mat", x: 17 * T, y: 45 * T, base: 45 * T - 20 });
+  const tree = (x, y, k) => { solid(x, y); town.trees.push([x, y]); town.props.push({ img: treeSprite(k), x: x * T - 9, y: y * T - 25, base: y * T + 14 }); };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!free(x, y)) continue;
+    const edge = x < 2 || y < 2 || x > W - 3 || y > H - 3;
+    if (edge) { if ((x + y) % 2 === 0) tree(x, y, 0); else solid(x, y); continue; }
+    let near = false; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ("phsw".includes(town.kind[at(x + i, y + j)]) || outside.some(n => n.x === x + i && n.y === y + j)) near = true;
+    if (outside.some(n => n.x === x && n.y === y - 2)) near = true; // 나무가 주민을 가리지 않게
+    const r = sr();
+    if (park(x, y)) { if (r > .9) town.kind[at(x, y)] = "f"; continue; }
+    if (!near && r < .13) tree(x, y, y < 8 ? 2 : sr() < .3 ? 1 : 0);
+    else if (r > .86) town.kind[at(x, y)] = "f";
+  }
+})();
+
+const ground = (() => { // 땅은 한 번만 그려 둔다
+  const [c, g] = mk(W * T, H * T), k = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? "g" : town.kind[at(x, y)];
+  const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const X = x * T, Y = y * T, t = k(x, y);
+    R(X, Y, T, T, (x + y) % 2 ? "#8ed36b" : "#88cd66");
+    for (let i = 0; i < 2; i++) { const a = Math.floor(sr() * 13), b = Math.floor(sr() * 13); R(X + a, Y + b, 1, 2, "#6fb552"); R(X + a + 2, Y + b, 1, 2, "#6fb552"); }
+    if (t === "f") for (let i = 0; i < 3; i++) { const a = 2 + Math.floor(sr() * 11), b = 2 + Math.floor(sr() * 10), col = ["#ff7f9f", "#fff", "#ffd84a", "#b48cf0"][Math.floor(sr() * 4)]; R(a + X - 1, b + Y, 3, 1, col); R(a + X, b + Y - 1, 1, 3, col); R(a + X, b + Y, 1, 1, col === "#ffd84a" ? "#e8853c" : "#ffd84a"); R(a + X, b + Y + 2, 1, 2, "#4f9a44"); }
+    const edge = (same, base, rim) => {
+      R(X, Y, T, T, base);
+      const n = same(k(x, y - 1)), s = same(k(x, y + 1)), w = same(k(x - 1, y)), e = same(k(x + 1, y));
+      if (!n) R(X, Y, T, 2, rim); if (!s) R(X, Y + 14, T, 2, rim); if (!w) R(X, Y, 2, T, rim); if (!e) R(X + 14, Y, 2, T, rim);
+      const gr = "#8bd069"; if (!n && !w) R(X, Y, 3, 3, gr); if (!n && !e) R(X + 13, Y, 3, 3, gr); if (!s && !w) R(X, Y + 13, 3, 3, gr); if (!s && !e) R(X + 13, Y + 13, 3, 3, gr);
+    };
+    if (t === "p") {
+      edge(q => q === "p" || q === "h", "#f0d9a4", "#d8b877");
+      if (x >= 18 && x <= 25 && y >= 12 && y <= 19) { R(X, Y, T, T, (x + y) % 2 ? "#ead9c0" : "#f5e8d3"); R(X, Y + 15, T, 1, "#d3bd9d"); R(X + 15, Y, 1, T, "#d3bd9d"); }
+      else for (let i = 0; i < 2; i++) R(X + 3 + Math.floor(sr() * 9), Y + 3 + Math.floor(sr() * 9), 2, 1, "#dcc083");
+    }
+    if (t === "w") edge(q => q === "w", "#57b5e8", "#3d8fc4");
+    if (t === "s") { edge(q => q === "s", "#a8754a", "#8a5c38"); for (let i = 3; i < 16; i += 5) R(X, Y + i, T, 1, "#8f6040"); }
+  }
+  return c;
+})();
+
+// 집 안 (그림은 data/rooms.js)
+const FAMILY = [
+  { id: "mom", name: "엄마", room: "home", x: 3, y: 2, look: { hair: "#6a3f2c", cloth: "#f08fa8", pants: "#7d6bb0", long: true, apron: true } },
+  { id: "dad", name: "아빠", room: "home", x: 7, y: 2, look: { hair: "#2f2a33", cloth: "#4f8f78", pants: "#4a5068", slim: true } },
+].map(f => ({ ...f, dir: 0, face: 0 }));
+const PEOPLE = [...NPCS, ...KEEPERS, ...FAMILY, ...FOLK];
+const ROOMS = {};
+for (const [id, d] of Object.entries(ROOM_DEFS)) {
+  const { w, h } = d, r = ROOMS[id] = { id, w, h, solid: new Uint8Array(w * h), things: d.things || [], door: [(w - 1) / 2, h - 1] };
+  const mark = (x, y) => { r.solid[y * w + x] = 1; };
+  for (let x = 0; x < w; x++) { mark(x, 0); mark(x, 1); }
+  const [c, g] = mk(w * T, h * T), p = pen(g);
+  if (d.paint) d.paint(p); else shell(p, w, h, d.th);
+  if (d.wall) d.wall(p); if (d.floor) d.floor(p);
+  for (const t of r.things) {
+    t.w = t.w || 1; t.h = t.h || 1; t.top = t.top || 0;
+    for (let j = 0; j < t.h; j++) for (let i = 0; i < t.w; i++) mark(t.x + i, t.y + j);
+    if (!t.draw) continue; // 그림이 방 배경에 이미 있는 가구 (하늘이네 침대 등)
+    t.up = t.top + 22; // 위에 올려 둔 물건이 잘리지 않게 여유를 둔다
+    const [tc, tg] = mk(t.w * T + 8, t.h * T + t.up + 4); tg.translate(4 - t.x * T, t.up - t.y * T); t.draw(pen(tg), t.x * T, t.y * T); t.img = tc;
+  }
+  PEOPLE.filter(q => q.room === id).forEach(q => mark(q.x, q.y));
+  r.bg = c;
+}
+const room = () => ROOMS[P.map];
+const thingAt = (r, x, y) => r.things.find(t => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h);
+
+// ───────── 플레이어 ─────────
+// px, py: 실제 위치(칸 단위 소수), x, y: 지금 밟고 있는 칸
+const P = { map: "title", x: 6, y: 13, px: 6, py: 13, dir: 0, moving: false, walk: 0, jumpT: -9 };
+const jumpH = () => { const t = tNow - P.jumpT; return t >= 0 && t < .5 ? Math.round(Math.sin(t / .5 * Math.PI) * 12) : 0; };
+let jumps = 0;
+function jump() { if (busy || P.map === "title" || tNow - P.jumpT < .5) return; P.jumpT = tNow; jumps++; Sound.fx("jump"); }
+const pet = { px: 6, py: 13, flip: false };
+let busy = false, sparks = [], flies = [], tNow = 0, boostUntil = 0;
+const held = [], stick = { x: 0, y: 0 }; let tap = -1;
+const openMenu = () => run(menu);
+function act(fn) { if (!busy && P.map !== "title") fn(); }
+const inRoom = () => !!ROOMS[P.map];
+const map = () => ROOMS[P.map] || town;
+function myLook() { const h = S.hat && itemOf(S.hat), o = S.outfit && OUTFITS.find(o => o.id === S.outfit); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}) }; }
+function blocked(x, y) { const m = map(); return x < 0 || y < 0 || x >= m.w || y >= m.h || !!m.solid[y * m.w + x] || (P.map === "home" && !!S.placed[x + "," + y]); }
+function warp(m, x, y, dir) { Object.assign(P, { map: m, x, y, px: x, py: y, dir, moving: false }); Object.assign(pet, { px: x, py: y }); resize(); measureHud(); }
+
+function addSpark() {
+  for (let i = 0; i < 80; i++) {
+    const x = ri(3, W - 4), y = ri(4, H - 4);
+    if ("gf".includes(town.kind[at(x, y)]) && reach[at(x, y)] && !(x === P.x && y === P.y) && !sparks.some(s => s.x === x && s.y === y)) { sparks.push({ x, y }); return; }
+  }
+}
+const reach = (() => { // 걸어서 갈 수 있는 칸
+  const r = new Uint8Array(W * H), q = [[6, 13]]; r[at(6, 13)] = 1;
+  while (q.length) { const [x, y] = q.pop(); for (let d = 0; d < 4; d++) { const a = x + DX[d], b = y + DY[d]; if (a >= 0 && b >= 0 && a < W && b < H && !r[at(a, b)] && !town.solid[at(a, b)]) { r[at(a, b)] = 1; q.push([a, b]); } } }
+  return r;
+})();
+
+// 가까이 있는 것 중 바라보는 쪽에 있고 가장 가까운 것
+function target() {
+  const cx = P.px + .5, cy = P.py + .65; let best = null, score = 9;
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    if (!i && !j) continue;
+    const t = lookAt(P.x + i, P.y + j); if (!t) continue;
+    const dx = t.x + .5 - cx, dy = t.y + .5 - cy, d = Math.hypot(dx, dy); if (d > (t.say ? 1.2 : 1.45)) continue;
+    const v = d - (dx * DX[P.dir] + dy * DY[P.dir]) / d * .6 + (t.say ? .8 : 0);
+    if (v < score) { score = v; best = t; }
+  }
+  return best;
+}
+function lookAt(x, y) {
+  if (P.map === "town") {
+    const h = HOUSES.find(h => h.door[0] === x && h.door[1] === y); if (h) return { h, x, y, name: h.name, act: "들어가기" };
+    const q = PEOPLE.find(q => q.room === "town" && q.x === x && q.y === y); if (q) return person(q, x, y);
+    if (town.kind[at(x, y)] === "w") return { x, y, name: "연못", act: "들여다보기", say: "물고기들이 헤엄치고 있어. 뻐끔뻐끔!" };
+    if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { x, y, name: "소원 분수", act: "소원 빌기", say: "퀴즈를 많이 맞히게 해 주세요!\n…퐁당! 왠지 좋은 일이 생길 것 같아." };
+    const pi = PLOTS.findIndex(([a, b]) => a === x && b === y); if (pi >= 0) return plotTarget(pi, x, y);
+    if ((x === 35 && y === 40) || (x === 36 && y === 41)) return { x, y, name: "공룡 화석", act: "살펴보기", say: "우아, 아주아주 오래된 공룡의 흔적이야!" };
+  } else if (inRoom()) {
+    if (P.map === "home") { const id = S.placed[x + "," + y]; if (id) return { item: itemOf(id), x, y, name: itemOf(id) ? itemOf(id).name : "?", act: "만지기" }; }
+    const q = PEOPLE.find(q => q.room === P.map && q.x === x && q.y === y); if (q) return person(q, x, y);
+    const t = thingAt(room(), x, y); if (!t) return null;
+    if (t.via) { const q = PEOPLE.find(q => q.id === t.via); return { ...person(q, x, y), hy: q.y }; } // 계산대 너머로 말 걸기
+    if (t.bed) return { bed: 1, x, y, name: "포근한 침대", act: "잠자기" };
+    if (t.pig) return { pig: 1, x, y, name: "돼지저금통", act: "열어보기" };
+    if (t.name) return { x, y, name: t.name, act: t.act || "살펴보기", say: t.say, hy: t.y - (t.top ? 1 : 0) };
+  }
+  return null;
+}
+function person(q, x, y) {
+  if (q.folk) return { o: q, p: q, x: q.room === "town" ? q.px : x, y: q.room === "town" ? q.py : y, name: q.name, act: folkAct(q) };
+  if (q.id === "fisher") return { n: q, p: q, x, y, name: q.name, act: "낚시·수수께끼" };
+  if (q.sub) return { n: q, p: q, x, y, name: q.name, act: q.rest > tNow ? "인사하기" : q.tag };
+  if (q.shop) return { k: q, p: q, x, y, name: q.name, act: "구경하기" };
+  return { f: q, p: q, x, y, name: q.name, act: "이야기하기" };
+}
+
+// ───────── 화면 그리기 ─────────
+const cv = $("#cv"), cx = cv.getContext("2d");
+let scale = 4, vw = 0, vh = 0, cam = { x: 0, y: 0 };
+function resize() {
+  const d = window.devicePixelRatio || 1, w = innerWidth * d, h = innerHeight * d;
+  const tgt = inRoom() ? Math.max(150, ROOMS[P.map].h * T + 44) : 225; // 큰 방(유치원)은 한눈에 보이게 조금 멀리서
+  scale = Math.max(2, (tgt > 150 ? Math.floor : Math.round)(Math.min(h / tgt, w / 180))); vw = Math.ceil(w / scale); vh = Math.ceil(h / scale);
+  cv.width = vw; cv.height = vh; cv.style.width = vw * scale / d + "px"; cv.style.height = vh * scale / d + "px"; cx.imageSmoothingEnabled = false;
+}
+let hudB = 0; // 위쪽 정보창 아래 끝 (게임 화면 점 단위)
+const measureHud = () => { const r = $("#hud").getBoundingClientRect(); hudB = r.height ? (r.bottom + 4) * (window.devicePixelRatio || 1) / scale : 0; };
+addEventListener("resize", () => { resize(); measureHud(); }); resize();
+const css = v => v * scale / (window.devicePixelRatio || 1);
+
+const labels = HOUSES.map(h => { const e = document.createElement("div"); e.className = "label hide"; $("#labels").append(e); return { h, e }; });
+const peopleLabels = PEOPLE.map(q => { const e = document.createElement("div"); e.className = "label hide"; e.textContent = q.name; $("#labels").append(e); return { q, e }; });
+const meLabel = document.createElement("div"); meLabel.className = "label me hide"; $("#labels").append(meLabel);
+const fieldLabel = document.createElement("div"); fieldLabel.className = "label hide"; $("#labels").append(fieldLabel);
+function showNames() { labels.forEach(l => l.e.textContent = l.h.name); meLabel.textContent = ME.name; fieldLabel.textContent = `🌱 ${ME.nick} 텃밭`; }
+const B_READY = bubbleSprite("?"), B_REST = bubbleSprite("z");
+
+function draw() {
+  const inTown = !inRoom(), m = map(), mw = m.w * T, mh = m.h * T;
+  const px = P.px * T, py = P.py * T;
+  let tx = px + 8 - vw / 2, ty = py + 4 - vh / 2;
+  if (P.map === "title") { tx = (mw - vw) / 2 + Math.sin(tNow / 9) * (mw - vw) / 2.4; ty = (mh - vh) / 2 + Math.cos(tNow / 12) * (mh - vh) / 3; }
+  cam.x = Math.round(mw <= vw ? (mw - vw) / 2 : Math.max(0, Math.min(mw - vw, tx)));
+  cam.y = Math.round(mh <= vh ? -Math.min(vh - mh, Math.max((vh - mh) / 2, inRoom() ? hudB : 0)) : Math.max(0, Math.min(mh - vh, ty))); // 집 안은 위쪽 정보창에 가리지 않게
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = "#14181f"; cx.fillRect(0, 0, vw, vh); cx.translate(-cam.x, -cam.y);
+  const ents = [], bounce = Math.floor(tNow * 2) % 2;
+  const shadow = (x, y, w = 10) => { cx.fillStyle = "#00000030"; cx.fillRect(x + 8 - w / 2, y + 12, w, 3); cx.fillRect(x + 9 - w / 2, y + 11, w - 2, 5); };
+
+  if (inTown) {
+    cx.drawImage(ground, 0, 0);
+    cx.fillStyle = "#a8e0fa";
+    for (let y = 19; y <= 24; y++) for (let x = 34; x <= 40; x++) if (town.kind[at(x, y)] === "w" && (x * 7 + y * 5) % 3 === 0) cx.fillRect(x * T + 3 + Math.round(Math.sin(tNow * 1.5 + x + y) * 2), y * T + 7, 6, 1);
+    const f = iconSprite("🐟", 12), ft = tNow * .5; cx.globalAlpha = .55; cx.drawImage(f, Math.round(37 * T + Math.cos(ft) * 28), Math.round(21.6 * T + Math.sin(ft * 2) * 9)); cx.globalAlpha = 1;
+    for (const p of town.props) if (p.x < cam.x + vw + 20 && p.x > cam.x - 130 && p.y < cam.y + vh + 20 && p.y > cam.y - 90) ents.push({ b: p.base, f: () => {
+      if (p.img) cx.drawImage(p.img, p.x, p.y);
+      else if (p.icon) { shadow(p.x + 2, p.y + 4, 14); cx.drawImage(iconSprite(p.icon, 18), p.x, p.y); }
+      else if (p.stand) stand(p);
+      else if (p.crop !== undefined) cx.drawImage(iconSprite(["🥕", "🥬", "🌽"][p.crop], 16), p.x, p.y - 2);
+      else fountain(p.x, p.y);
+    } });
+    PLOTS.forEach(([x, y], i) => ents.push({ b: y * T + 12, f: () => drawPlot(i, x * T, y * T) }));
+    for (const s of sparks) ents.push({ b: s.y * T, f: () => { const u = Math.floor(tNow * 4 + s.x) % 4; cx.drawImage(COINSPR, s.x * T + 4, s.y * T + 4 - (u % 2)); cx.fillStyle = "#fff"; const a = [[2, 3], [12, 2], [13, 10], [3, 11]][u]; cx.fillRect(s.x * T + a[0] - 1, s.y * T + a[1], 3, 1); cx.fillRect(s.x * T + a[0], s.y * T + a[1] - 1, 1, 3); } });
+    for (const h of HOUSES) { // 퀴즈를 내는 주민이 있는 집은 문 위에 ? 를 띄운다
+      const ns = NPCS.filter(n => n.room === h.id); if (!ns.length || P.map !== "town") continue;
+      const b = (bounce + h.x) % 2, img = ns.some(n => n.rest <= tNow) ? B_READY : B_REST;
+      ents.push({ b: (h.y + 4) * T - 1, f: () => cx.drawImage(img, h.door[0] * T + 2, (h.y + 4) * T - 38 - b) });
+    }
+  } else {
+    cx.drawImage(m.bg, 0, 0);
+    for (const t of m.things) if (t.img) ents.push({ b: (t.y + t.h) * T, f: () => cx.drawImage(t.img, t.x * T - 4, t.y * T - t.up) });
+    if (P.map === "home") for (const [k, id] of Object.entries(S.placed)) { const it = itemOf(id), [x, y] = k.split(",").map(Number); if (it) ents.push({ b: y * T + 14, f: () => { shadow(x * T, y * T, 14); cx.drawImage(iconSprite(it.icon, 20), x * T - 2, y * T - 5); } }); }
+  }
+  const here = inTown ? "town" : P.map;
+  for (const q of PEOPLE) if (q.room === here && !q.gone) ents.push({ b: (q.folk ? q.py : q.y) * T + 15, f: () => {
+    const x = Math.round((q.folk ? q.px : q.x) * T), y = Math.round((q.folk ? q.py : q.y) * T), b = (bounce + q.x) % 2;
+    if (q.icon) return drawAnimal(q, x, y, shadow);
+    const fr = q.moving ? [1, 0, 2, 0][Math.floor(q.walk * 2.4) % 4] : 0;
+    shadow(x, y); cx.drawImage(charSprite(q.look, q.dir, fr), x, y - 6 - HEADROOM - (fr ? 1 : 0));
+    if (q.id === "fisher" && q.dir === 3) { cx.fillStyle = "#7a4a34"; for (let i = 0; i < 12; i++) cx.fillRect(x + 12 + i, y + 6 - i, 1, 2); cx.fillStyle = "#fff"; cx.fillRect(x + 24, y - 5, 1, 14 + b); cx.fillStyle = "#e0483e"; cx.fillRect(x + 23, y + 9 + b, 3, 3); }
+    if (q.sub && P.map !== "title") cx.drawImage(q.rest > tNow ? B_REST : B_READY, x + 2, y - (q.look.hat ? 23 : 20) - b);
+  } });
+  if (P.map !== "title") {
+    if (S.pet) { const it = itemOf(S.pet), x = pet.px * T, y = pet.py * T; if (it && Math.hypot(pet.px - P.px, pet.py - P.py) > .3) ents.push({ b: y + 13, f: () => {
+      const hop = P.moving ? Math.abs(Math.sin(P.walk * Math.PI)) * 3 : bounce; shadow(Math.round(x), Math.round(y), 9);
+      cx.save(); cx.translate(Math.round(x) + 8, Math.round(y - hop) - 3); if (pet.flip) cx.scale(-1, 1); cx.drawImage(iconSprite(it.icon, 18), -9, 0); cx.restore();
+    } }); }
+    ents.push({ b: py + 14, f: () => {
+      const j = jumpH(), fr = j ? 1 : P.moving ? [1, 0, 2, 0][Math.floor(P.walk * 2.4) % 4] : 0; shadow(Math.round(px), Math.round(py), j > 6 ? 7 : 10);
+      cx.drawImage(charSprite(myLook(), P.dir, fr), Math.round(px), Math.round(py) - 6 - HEADROOM - (fr ? 1 : 0) - j);
+    } });
+  }
+  for (const f of Object.values(friends)) if (f.m === here && P.map !== "title") ents.push({ b: f.ry * T + 14, f: () => drawFriend(f, shadow) });
+  if (inTown && ball.on) ents.push({ b: ball.y * T + 12, f: () => { const x = Math.round(ball.x * T), y = Math.round(ball.y * T); if (ball.phase !== "carry") { cx.fillStyle = "#00000030"; cx.fillRect(x + 5, y + 12, 6, 2); } const tb = FOLK.find(f => f.id === "toby"); cx.drawImage(iconSprite("🎾", 8), ball.phase === "carry" ? x + (tb.flip ? 11 : -3) : x + 4, y + 4 - Math.round(ball.z || 0) - (ball.phase === "carry" ? 4 : 0)); } });
+  if (inTown) for (const d of doves) if (!d.gone) ents.push({ b: d.y * T + 8, f: () => drawDove(d, shadow) });
+  ents.sort((a, b) => a.b - b.b).forEach(e => e.f());
+  for (let i = hearts.length - 1; i >= 0; i--) { const h = hearts[i], a = tNow - h.t; if (a < 0) continue; if (a > 1.2) { hearts.splice(i, 1); continue; } cx.globalAlpha = Math.min(1, 1.6 - a); cx.drawImage(iconSprite(h.c, 10), Math.round(h.x * T + 3 + Math.sin(a * 6 + h.k) * 3), Math.round(h.y * T - 10 - a * 18)); cx.globalAlpha = 1; }
+  if (myEmote.t > tNow && P.map !== "title") emoteBubble(myEmote.c, Math.round(px), Math.round(py) - 30 - jumpH());
+  if (boostUntil > tNow && P.moving && P.map !== "title") { cx.fillStyle = "#ffffffb0"; for (let i = 0; i < 3; i++) { const k = (tNow * 9 + i) % 3; cx.fillRect(Math.round(px + 8 - DX[P.dir] * (6 + k * 3)) + (i - 1) * 3, Math.round(py + 14 - DY[P.dir] * (4 + k * 3)), 2, 2); } }
+  if (inTown) for (const b of flies) { cx.fillStyle = b.c; const o = Math.floor(tNow * 8 + b.p) % 2; const x = Math.round(b.x + Math.sin(tNow * .7 + b.p) * 30), y = Math.round(b.y + Math.sin(tNow * 1.3 + b.p) * 14); cx.fillRect(x - (o ? 2 : 1), y, o ? 2 : 1, 2); cx.fillRect(x + 1, y, o ? 2 : 1, 2); cx.fillStyle = "#3a2430"; cx.fillRect(x, y, 1, 2); }
+
+  // DOM 이름표
+  for (const { h, e } of labels) {
+    const x = (h.x + h.w / 2) * T - cam.x, y = h.y * T - 12 - cam.y, show = P.map === "town" && x > -40 && x < vw + 40 && y > -20 && y < vh;
+    e.classList.toggle("hide", !show); if (show) e.style.transform = `translate(${css(x)}px,${css(y)}px) translate(-50%,-100%)`;
+  }
+  { const x = 10.5 * T - cam.x, y = 39.4 * T - cam.y, show = P.map === "town" && x > -60 && x < vw + 60 && y > -20 && y < vh + 20; fieldLabel.classList.toggle("hide", !show); if (show) fieldLabel.style.transform = `translate(${css(x)}px,${css(y)}px) translate(-50%,-100%)`; }
+  meLabel.classList.toggle("hide", P.map === "title");
+  if (P.map !== "title") { const h = S.hat && itemOf(S.hat), up = h && h.sprite ? -HATS[h.sprite].y : 0; meLabel.style.transform = `translate(${css(Math.round(px) + 8 - cam.x)}px,${css(Math.round(py) - 8 - Math.max(0, up) - jumpH() - cam.y)}px) translate(-50%,-100%)`; }
+  backBtn.classList.toggle("hide", !(nav && nav.back));
+  const t = !busy && P.map !== "title" && target(), hint = $("#hint");
+  for (const { q, e } of peopleLabels) { // 집 안 사람들 이름표 (퀴즈 주민은 ? 말풍선 위에)
+    const show = q.room === P.map && !(t && t.p === q) && !(q.room === "town" && busy) && !q.hiding && !q.gone; e.classList.toggle("hide", !show);
+    if (show) e.style.transform = `translate(${css((q.folk ? q.px : q.x) * T + 8 - cam.x)}px,${css((q.folk ? q.py : q.y) * T - (q.sub ? 21 : q.icon ? 2 : 8) - (q.look && q.look.hat ? 4 : 0) - cam.y)}px) translate(-50%,-100%)`;
+  }
+  for (const f of Object.values(friends)) { const show = f.m === P.map && P.map !== "title"; f.el.classList.toggle("hide", !show); if (show) f.el.style.transform = `translate(${css(Math.round(f.rx * T) + 8 - cam.x)}px,${css(Math.round(f.ry * T) - 8 - f.jh - cam.y)}px) translate(-50%,-100%)`; }
+  hint.classList.toggle("hide", !t);
+  if (t) { const s = `<b></b> · <span></span>`; if (hint.dataset.k !== t.name + t.act) { hint.innerHTML = s; hint.children[0].textContent = t.name; hint.children[1].textContent = `${ui("[Space] ", "")}${t.act}`; hint.dataset.k = t.name + t.act; }
+    hint.style.left = css(Math.max(50, Math.min(vw - 50, t.x * T + 8 - cam.x))) + "px"; hint.style.top = css((t.hy ?? t.y) * T - (t.h ? 10 : 26) - cam.y) + "px"; }
+}
+function fountain(x, y) {
+  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(x + a, y + b, w, h); }, f = Math.floor(tNow * 6) % 3;
+  R(2, 24, 36, 3, "#6d7688"); R(0, 26, 40, 14, "#6d7688"); R(1, 25, 38, 14, "#c3cbd8"); R(3, 27, 34, 8, "#57b5e8"); R(1, 37, 38, 3, "#98a2b4");
+  R(17, 8, 6, 22, "#6d7688"); R(18, 8, 4, 22, "#dfe5ee"); R(11, 12, 18, 5, "#6d7688"); R(12, 12, 16, 3, "#dfe5ee");
+  for (let i = 0; i < 3; i++) { const o = (f + i) % 3; R(12 - i, 15 + i * 4 + o, 2, 3, "#d8f3ff"); R(26 + i, 15 + i * 4 + o, 2, 3, "#d8f3ff"); }
+  R(18, 2 + f, 4, 7 - f, "#d8f3ff"); R(16 - f, 5, 2, 2, "#fff"); R(22 + f, 5, 2, 2, "#fff"); R(7 + f * 3, 30, 5, 1, "#d8f3ff"); R(25 - f, 32, 5, 1, "#d8f3ff");
+}
+for (let i = 0; i < 9; i++) flies.push({ x: ri(60, W * T - 60), y: ri(60, H * T - 60), p: i * 1.7, c: pick(["#fff", "#ffd84a", "#ff9fd0"]) });
+
+// ───────── 움직임 ─────────
+const BOX = [.22, .35, .78, .95]; // 발밑의 부딪히는 범위
+const roomy = (x, y) => [[0, 1], [2, 1], [0, 3], [2, 3]].every(([i, j]) => !blocked(Math.floor(x + BOX[i]), Math.floor(y + BOX[j])));
+function update(dt) {
+  if (P.map === "title") return;
+  let vx = stick.x, vy = stick.y;
+  if (!vx && !vy) {
+    const k = held.length ? held : tap >= 0 ? [tap] : []; for (const d of k) { vx += DX[d]; vy += DY[d]; }
+    const l = Math.hypot(vx, vy); if (l) { vx /= l; vy /= l; }
+  }
+  tap = -1; P.moving = false;
+  if (busy || (!vx && !vy)) return;
+  // 바라보는 방향: 대각선으로 갈 때는 지금 방향을 되도록 유지한다
+  const ax = Math.abs(vx), ay = Math.abs(vy), side = P.dir % 2 === 1;
+  P.dir = ax > ay * (side ? .8 : 1.25) ? (vx < 0 ? 1 : 3) : (vy < 0 ? 2 : 0);
+  const len = dt * (S.shoes ? 8 : 5) * (boostUntil > tNow ? 1.4 : 1), n = Math.ceil(len / .08), ox = P.px, oy = P.py; let hitUp = false;
+  for (let i = 0; i < n; i++) { // 조금씩 움직여 벽에 딱 붙고, 막힌 쪽만 멈춰 미끄러진다
+    const x = P.px + vx * len / n, y = P.py + vy * len / n;
+    if (roomy(x, P.py)) P.px = x;
+    if (roomy(P.px, y)) P.py = y; else if (vy < -.5) hitUp = true;
+  }
+  const moved = Math.hypot(P.px - ox, P.py - oy); P.moving = moved > .001; P.walk += moved;
+  // 펫은 줄에 매인 것처럼 따라온다
+  const gx = P.px - pet.px, gy = P.py - pet.py, g = Math.hypot(gx, gy), gap = .95;
+  if (g > gap) { pet.px += gx * (1 - gap / g); pet.py += gy * (1 - gap / g); if (Math.abs(gx) > .15) pet.flip = gx > 0; }
+  const tx = Math.floor(P.px + .5), ty = Math.floor(P.py + .65);
+  if (tx !== P.x || ty !== P.y) { P.x = tx; P.y = ty; if (onStep()) return; }
+  if (hitUp) { const t = lookAt(P.x, P.y - 1); if (t && t.h && Math.abs(P.px - t.x) < .4) run(() => enter(t.h)); }
+}
+function onStep() {
+  const r = room();
+  if (r && P.x === r.door[0] && P.y === r.door[1]) { const h = HOUSES.find(h => h.id === r.id); Sound.fx("door"); run(() => fade(() => warp("town", h.door[0], h.door[1] + 1, 0))); return true; }
+  if (P.map === "town") {
+    const i = sparks.findIndex(s => s.x === P.x && s.y === P.y);
+    if (i >= 0) { sparks.splice(i, 1); const v = pick([10, 10, 20, 30, 50]); S.coin += v; Sound.fx("coin"); toast(`반짝! 길에서 ${won(v)}을 주웠다!`); hud(); save(); setTimeout(addSpark, 40000); }
+  }
+}
+let last = 0;
+function frame(ms) { const dt = Math.min(.05, (ms - last) / 1000 || 0); last = ms; tNow += dt; update(dt); folkMove(dt); gardenTick(); netTick(dt); Sound.play(bgm()); draw(); requestAnimationFrame(frame); }
+// 지금 있는 곳에 맞는 배경음악 (연못가나 낚시 중에는 뱃노래)
+function bgm() {
+  if (P.map === "title") return "title";
+  if (!$("#fish").classList.contains("hide")) return "pond";
+  if (inRoom()) return P.map;
+  return P.x >= 31 && P.y >= 17 && P.y <= 26 ? "pond" : "town";
+}
+
+// ───────── 창(UI) ─────────
+let nav = null, navStack = [], advance = null;
+// 뒤로가기 버튼: 취소할 수 있는 창(메뉴, 가게, 선택지, 시작 화면)이면 언제나 보인다
+const backBtn = document.createElement("button");
+Object.assign(backBtn, { className: "back hide", textContent: "◀ 뒤로", tabIndex: -1 });
+backBtn.onmousedown = e => e.preventDefault();
+backBtn.onclick = e => { e.stopPropagation(); if (nav && nav.cancel) nav.cancel(); };
+function setNav(btns, cols, cancel, i = 0) {
+  nav = { btns, cols, cancel, i };
+  const host = cancel && btns[0] && btns[0].closest("#panel, #fish, #dlg, #title .box");
+  if (host) { (host.id === "panel" || host.id === "fish" ? host.querySelector("h2") : host).prepend(backBtn); nav.back = true; }
+  btns.forEach((b, k) => { b.tabIndex = -1; b.onmousedown = e => e.preventDefault(); b.onmouseenter = () => { if (nav && nav.btns === btns) focus(k); }; });
+  if (btns.length) { while (nav.i < btns.length - 1 && btns[nav.i].disabled) nav.i++; focus(nav.i); }
+}
+function focus(i) { nav.i = i; nav.btns.forEach((b, k) => b.classList.toggle("on", k === i)); if (nav.btns[i]) nav.btns[i].scrollIntoView({ block: "nearest" }); if (nav.onfocus) nav.onfocus(i); }
+function navKey(d) {
+  const n = nav.btns.length; if (!n) return;
+  let i = nav.i, st = [nav.cols, -1, -nav.cols, 1][d];
+  do { i += st; } while (i >= 0 && i < n && nav.btns[i].disabled);
+  if (i < 0 || i >= n) return;
+  Sound.fx("move"); focus(i);
+}
+const hud = () => {
+  $("#h-lv").textContent = `Lv.${S.lv} ${TITLES[Math.min(S.lv, TITLES.length) - 1]}`;
+  $("#exp i").style.width = S.exp / need() * 100 + "%"; $("#h-coin").textContent = "💰 " + won(S.coin);
+  $("#h-combo").textContent = S.combo > 1 ? `🔥 ${S.combo}연속` : "";
+};
+const need = () => 3 + S.lv * 2;
+let toastT; function toast(s) { const e = $("#toast"); e.textContent = s; e.classList.remove("hide"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.add("hide"), 2000); }
+async function fade(fn) { $("#fade").style.opacity = 1; await wait(270); fn(); await wait(60); $("#fade").style.opacity = 0; await wait(200); }
+async function run(fn) {
+  if (busy) return; busy = true; document.body.classList.add("busy"); held.length = 0; tap = -1; P.moving = false; dropStick();
+  try { await fn(); } catch (e) { console.error(e); } finally { $("#dlg").classList.add("hide"); $("#quiz").classList.add("hide"); $("#panel").classList.add("hide"); $("#fish").classList.add("hide"); nav = null; advance = null; held.length = 0; busy = false; document.body.classList.remove("busy"); hud(); save(); }
+}
+
+function typeText(el, text) { // 한 글자씩 나오는 대사
+  return new Promise(res => {
+    const ch = [...text]; let i = 0, end = false;
+    const fin = () => { if (end) return; end = true; clearInterval(iv); el.textContent = text; advance = null; res(); };
+    const iv = setInterval(() => { i++; el.textContent = ch.slice(0, i).join(""); if (i % 3 === 0) Sound.fx("blip"); if (i >= ch.length) fin(); }, 28);
+    el.textContent = ""; advance = fin;
+  });
+}
+async function say(who, ...pages) {
+  const d = $("#dlg"); d.classList.remove("hide"); nav = null;
+  d.querySelector(".who").textContent = who; d.querySelector(".who").classList.toggle("hide", !who); d.querySelector(".opts").replaceChildren();
+  for (const p of pages) {
+    d.querySelector(".next").classList.add("hide"); await typeText(d.querySelector(".txt"), p); d.querySelector(".next").classList.remove("hide");
+    await new Promise(r => advance = () => { advance = null; Sound.fx("ok"); r(); });
+  }
+  d.classList.add("hide");
+}
+async function ask(who, text, opts, cancel = opts.length - 1) {
+  const d = $("#dlg"), box = d.querySelector(".opts"); d.classList.remove("hide"); nav = null;
+  d.querySelector(".who").textContent = who; d.querySelector(".who").classList.toggle("hide", !who); d.querySelector(".next").classList.add("hide"); box.replaceChildren();
+  await typeText(d.querySelector(".txt"), text);
+  const r = await choose(box, opts, opts.length, cancel); d.classList.add("hide"); box.replaceChildren(); return r;
+}
+function choose(box, opts, cols, cancel) {
+  return new Promise(res => {
+    const done = i => { nav = null; Sound.fx(i === cancel ? "back" : "ok"); res(i); };
+    const btns = opts.map((o, i) => { const b = document.createElement("button"); b.className = "arrow"; if (typeof o === "string") b.textContent = o; else b.append(...o); b.onclick = () => done(i); return b; });
+    box.replaceChildren(...btns); setNav(btns, cols, cancel === null ? null : () => done(cancel));
+  });
+}
+
+// 안드로이드 앱의 뒤로가기 버튼. 첫 화면에서는 false를 돌려주어 앱을 닫는다
+window.appBack = () => {
+  if (advance) advance(); else if (nav && nav.cancel) nav.cancel(); else if (P.map === "title") return false; else if (!nav) act(openMenu);
+  return true;
+};
+
+// 이름 입력 칸. 취소하면 null을 돌려준다
+function askName(box, cur, cancel, xButton = true) {
+  return new Promise(res => {
+    const t = document.createElement("input"), ok = document.createElement("button"), btns = [ok];
+    Object.assign(t, { type: "text", maxLength: 8, value: cur || "", placeholder: CONFIG.name, autocomplete: "off", spellcheck: false, enterKeyHint: "done" });
+    const done = v => { nav = null; t.blur(); Sound.fx("ok"); res(v); };
+    ok.textContent = "좋아요!"; ok.onclick = () => done([...t.value.replace(/\s+/g, " ").trim()].slice(0, 8).join("") || cur || CONFIG.name);
+    if (cancel && xButton) { const x = document.createElement("button"); x.textContent = "그만두기"; x.onclick = () => done(null); btns.push(x); }
+    t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ok.click(); } });
+    box.replaceChildren(t, ...btns); setNav(btns, 2, cancel ? () => done(null) : null); t.focus();
+  });
+}
+
+const KEYDIR = { ArrowDown: 0, KeyS: 0, ArrowLeft: 1, KeyA: 1, ArrowUp: 2, KeyW: 2, ArrowRight: 3, KeyD: 3 };
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return; // 이름을 쓰는 중
+  Sound.init(); if (touch) setTouch(false);
+  const d = KEYDIR[e.code], okKey = e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter" || e.code === "KeyZ", esc = e.code === "Escape" || e.code === "KeyX" || e.code === "Backspace";
+  if (d !== undefined || okKey || esc) e.preventDefault();
+  if (d !== undefined) { if (nav) navKey(d); else if (!busy && P.map !== "title" && !held.includes(d)) { held.push(d); tap = d; } return; }
+  if (e.repeat) return;
+  if (okKey) { if (advance) advance(); else if (nav && nav.btns[nav.i]) nav.btns[nav.i].click(); else if (!nav) act(interact); }
+  else if (esc) { if (advance) advance(); else if (nav && nav.cancel) nav.cancel(); else if (!nav) act(openMenu); }
+  else if ((e.code === "KeyC" || e.code === "KeyJ") && !nav && !advance) jump();
+  else if (e.code === "KeyE" && Net.room) act(() => run(emotePanel));
+  else if (e.code === "KeyR" && curQ) Sound.speak(curQ, curEn);
+  else if (e.code === "KeyM") { S.music = !S.music; Sound.set({ music: S.music }); toast(S.music ? "🎵 음악 켜기" : "🔇 음악 끄기"); }
+  else if (nav && /^(Digit|Numpad)[1-9]$/.test(e.code)) { const b = nav.btns[+e.code.slice(-1) - 1]; if (b && !b.disabled && nav.num) b.click(); }
+});
+addEventListener("keyup", e => { const i = held.indexOf(KEYDIR[e.code]); if (i >= 0) held.splice(i, 1); });
+addEventListener("blur", () => { held.length = 0; dropStick(); });
+for (const ev of ["pointerdown", "pointerup", "click"]) addEventListener(ev, e => { Sound.init(); if (e.pointerType === "touch" && !touch) setTouch(true); }, true);
+addEventListener("contextmenu", e => { if (touch && e.target.tagName !== "INPUT") e.preventDefault(); });
+// 동그란 조이스틱: 원 안을 누른 채 밀면 그 방향으로 걷는다. 많이 밀수록 빨라진다
+let dropStick = () => { };
+(() => {
+  const el = $("#stick"), knob = el.querySelector("i"); let id = null;
+  dropStick = () => { id = null; stick.x = stick.y = 0; knob.style.transform = ""; el.classList.remove("on"); };
+  const read = e => {
+    const r = el.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left) / R - 1, y = (e.clientY - r.top) / R - 1;
+    const m = Math.hypot(x, y) || 1, k = Math.min(1, m); x /= m; y /= m;
+    knob.style.transform = `translate(${x * k * R * .62}px,${y * k * R * .62}px)`;
+    const v = k < .18 ? 0 : .5 + .5 * Math.min(1, (k - .18) / .45); stick.x = x * v; stick.y = y * v;
+  };
+  el.addEventListener("pointerdown", e => { e.preventDefault(); if (id !== null || busy) return; id = e.pointerId; try { el.setPointerCapture(id); } catch (x) { } el.classList.add("on"); read(e); });
+  el.addEventListener("pointermove", e => { if (e.pointerId === id) read(e); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, e => { if (e.pointerId === id) dropStick(); });
+  $("#b-talk").addEventListener("click", () => act(interact));
+  $("#b-jump").addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
+  $("#b-emote").addEventListener("click", () => act(() => run(emotePanel)));
+  $("#b-menu").addEventListener("click", () => act(openMenu));
+})();
+$("#dlg").addEventListener("click", e => { if (advance && e.target.tagName !== "BUTTON") advance(); });
+$("#keys").addEventListener("click", () => act(openMenu));
+// 가로 화면: 전체 화면에서는 화면 방향을 가로로 고정할 수 있다 (안드로이드 크롬)
+if (document.fullscreenEnabled && screen.orientation && screen.orientation.lock) {
+  $("#b-rot").classList.remove("hide");
+  $("#b-rot").onclick = async () => { try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); await screen.orientation.lock("landscape"); } catch (e) { } };
+}
+cv.addEventListener("pointerdown", () => { if (advance) advance(); });
+
+// ───────── 마을 이웃 ─────────
+const hearts = [];
+const doves = [[20, 13], [23, 13], [19, 18], [24, 18], [23, 19]].map(([x, y], k) => ({ x: x + .4, y: y + .3, hx: x + .4, hy: y + .3, k, fly: 0, gone: false, back: 0 }));
+let flapT = 0;
+// 어슬렁거리는 동물이 갈 곳: 가로로 갔다가 세로로 갈 때 막힌 칸이 없는 곳
+function pickSpot(f) {
+  const [x0, y0, x1, y1] = f.box, sx = Math.round(f.px), sy = Math.round(f.py);
+  for (let n = 0; n < 20; n++) {
+    const tx = ri(x0, x1), ty = ri(y0, y1); let ok = true;
+    for (let x = sx; x !== tx; x += Math.sign(tx - sx)) if (town.solid[at(x + Math.sign(tx - sx), sy)]) ok = false;
+    for (let y = sy; y !== ty; y += Math.sign(ty - sy)) if (town.solid[at(tx, y + Math.sign(ty - sy))]) ok = false;
+    if (ok && (tx !== sx || ty !== sy)) return [tx, ty];
+  }
+  return null;
+}
+function folkMove(dt) {
+  if (P.map !== "town" && P.map !== "title") return;
+  if (busy && P.map !== "title") { FOLK.forEach(f => f.moving = false); return; }
+  if (ball.on && ball.phase === "fly") { const k = Math.min(1, (tNow - ball.t0) / .7); ball.x = ball.sx + (ball.tx - ball.sx) * k; ball.y = ball.sy + (ball.ty - ball.sy) * k; ball.z = Math.sin(k * Math.PI) * 20; if (k >= 1) { ball.phase = "ground"; ball.z = 0; Sound.fx("blip"); } }
+  const me = P.map === "town";
+  for (const f of FOLK) {
+    f.moving = false;
+    if (f.room !== "town") continue;
+    if (f.id === "kid") { kidTick(f); continue; }
+    if (f.id === "toby") { tobyTick(f, dt); continue; }
+    if (f.id === "cousin" && cousinTick(f, dt)) continue;
+    if (!f.route && !f.box) continue;
+    if (me && Math.hypot(P.px - f.px, P.py - f.py) < 1.4) { // 가까이 가면 멈춰서 바라본다
+      if (!f.icon) f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0);
+      else f.flip = P.px > f.px;
+      continue;
+    }
+    if (f.wait > tNow || f.nap > tNow) continue;
+    if (f.box && !f.goal) { f.goal = pickSpot(f); if (!f.goal) { f.wait = tNow + 1; continue; } }
+    const g = f.route ? f.route[f.ti] : f.goal, dx = g[0] - f.px, dy = g[1] - f.py, st = f.speed * dt;
+    if (Math.abs(dx) + Math.abs(dy) < .001) {
+      if (f.route) { if (f.ti + f.leg < 0 || f.ti + f.leg >= f.route.length) { f.leg *= -1; f.wait = tNow + 1.5 + Math.random() * 2; } f.ti += f.leg; }
+      else { f.goal = null; f.wait = tNow + 1 + Math.random() * 3; if (f.id === "cat" && Math.random() < .4) f.nap = tNow + 8 + Math.random() * 8; }
+      continue;
+    }
+    if (Math.abs(dx) > .001) { f.px += Math.sign(dx) * Math.min(st, Math.abs(dx)); f.dir = dx < 0 ? 1 : 3; f.flip = dx > 0; }
+    else { f.py += Math.sign(dy) * Math.min(st, Math.abs(dy)); f.dir = dy < 0 ? 2 : 0; }
+    f.walk += st; f.moving = true; f.x = Math.round(f.px); f.y = Math.round(f.py);
+  }
+  const dog = FOLK.find(f => f.id === "dog");
+  for (const d of doves) { // 비둘기: 가까이 가면 푸드덕 날아갔다가 한참 뒤에 돌아온다
+    if (d.gone) { if (tNow > d.back && Math.hypot(P.px - d.hx, P.py - d.hy) > 5) Object.assign(d, { gone: false, fly: 0, x: d.hx, y: d.hy }); continue; }
+    if (!d.fly) {
+      const near = (me && Math.hypot(P.px + .5 - d.x, P.py + .6 - d.y) < 1.8) || Math.hypot(dog.px + .5 - d.x, dog.py + .5 - d.y) < 1;
+      if (near) { d.fly = tNow; d.vx = d.x > P.px + .5 ? 1 : -1; if (me && tNow > flapT) { Sound.fx("flap"); flapT = tNow + .6; } }
+    } else { d.x += d.vx * dt * 5; d.y -= dt * 4.5; if (tNow - d.fly > 2) { d.gone = true; d.back = tNow + 12; } }
+  }
+}
+function drawAnimal(q, x, y, shadow) {
+  const hop = q.moving ? Math.round(Math.abs(Math.sin(q.walk * Math.PI)) * 2) : 0;
+  shadow(x, y, 11); cx.save(); cx.translate(x + 8, y - hop - 3); if (q.flip) cx.scale(-1, 1); cx.drawImage(iconSprite(q.icon, 17), -8, 0); cx.restore();
+  if (q.nap > tNow) cx.drawImage(B_REST, x + 6, y - 20 - Math.floor(tNow * 2) % 2);
+}
+function drawDove(d, shadow) {
+  const x = Math.round(d.x * T), y = Math.round(d.y * T), img = iconSprite("🕊️", 11);
+  cx.save();
+  if (!d.fly) { shadow(x - 5, y - 6, 7); cx.translate(x + 2, y + (Math.floor(tNow * 2 + d.k * 1.3) % 5 === 0 ? 1 : 0)); if (d.k % 2) cx.scale(-1, 1); }
+  else { cx.translate(x + 2, y - Math.floor(tNow * 12) % 2); if (d.vx > 0) cx.scale(-1, 1); }
+  cx.drawImage(img, -6, -6); cx.restore();
+}
+// 이웃 옆에 놓인 물건: 화가 언니의 이젤, 붕어빵 수레
+function stand(p) {
+  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(p.x + a, p.y + b, w, h); }, o = "#3a2430";
+  if (p.stand === "easel") {
+    R(4, 13, 10, 3, "#00000030");
+    R(3, -4, 2, 18, "#7a4a34"); R(11, -4, 2, 18, "#7a4a34"); R(7, -6, 2, 14, "#5e3826");
+    R(0, -14, 16, 13, o); R(1, -13, 14, 11, "#fffaf0");
+    R(1, -6, 14, 4, "#8ed36b"); R(1, -13, 14, 3, "#cdeefc"); R(3, -12, 3, 3, "#ffd84a"); R(8, -9, 5, 4, "#57b5e8"); R(10, -11, 1, 2, "#d8f3ff"); R(5, -5, 2, 2, "#ff7f9f"); R(12, -4, 2, 2, "#ffd84a");
+    R(-1, -1, 18, 2, "#7a4a34");
+    R(13, 10, 5, 3, o); R(14, 10, 3, 2, "#f2d6a8"); R(14, 10, 1, 1, "#e0483e"); R(16, 10, 1, 1, "#3f7fe0"); R(15, 11, 1, 1, "#ffd84a");
+  } else if (p.stand === "mat") { // 소풍 돗자리 (5×2칸, 밟고 지나갈 수 있어요)
+    R(0, 0, 80, 30, o); for (let y = 1; y < 29; y += 4) for (let x = 1; x < 79; x += 4) R(x, y, 4, 4, ((x + y - 2) / 4) % 2 ? "#e0483e" : "#fff6f0");
+    for (const [e, x, y] of [["🍉", 52, 4], ["🍙", 64, 10], ["🍓", 44, 14], ["🧃", 60, 2]]) cx.drawImage(iconSprite(e, 12), p.x + x, p.y + y);
+  } else if (p.stand === "basket") {
+    R(2, 13, 14, 3, "#00000030"); R(3, 0, 12, 1, o); R(2, 1, 1, 6, o); R(15, 1, 1, 6, o);
+    R(1, 6, 16, 9, o); R(2, 7, 14, 7, "#c8904a"); for (let x = 3; x < 16; x += 3) R(x, 7, 1, 7, "#a8703a"); R(2, 9, 14, 1, "#a8703a"); R(4, 4, 4, 3, "#e0483e"); R(10, 4, 3, 3, "#ffd84a");
+  } else if (p.stand === "rack") { // 할머니의 옷걸이
+    R(1, 13, 14, 3, "#00000030"); R(1, -14, 14, 2, o); R(1, -14, 2, 28, o); R(13, -14, 2, 28, o); R(0, 12, 16, 2, o);
+    for (const [x, c] of [[3, "#d8303a"], [7, "#3f9a55"], [11, "#ffd84a"]]) { R(x + 1, -12, 1, 2, o); R(x - 1, -10, 5, 12, o); R(x, -9, 3, 10, c); R(x, -9, 3, 1, shade(c, .3)); }
+  } else if (p.stand === "board") { // 큰아빠의 보드게임 탁자
+    R(0, 12, 16, 4, "#00000030"); R(2, 3, 2, 10, o); R(12, 3, 2, 10, o); R(-2, -3, 20, 7, o); R(-1, -2, 18, 5, "#b4713f");
+    R(0, -5, 16, 4, o); for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) R(1 + i * 4 - (j ? 0 : 0), -4 + j * 1, 3, 1, (i + j) % 2 ? "#fff" : "#3a2430");
+    cx.drawImage(iconSprite("🎲", 8), p.x + 5, p.y - 12); R(2, -7, 2, 3, "#e0483e"); R(12, -7, 2, 3, "#3f7fe0");
+  } else {
+    R(-1, 13, 18, 3, "#00000030");
+    R(-1, -18, 2, 18, "#6d7688"); R(15, -18, 2, 18, "#6d7688");
+    for (let i = 0; i < 5; i++) R(-3 + i * 4, -22, 4, 5, i % 2 ? "#fff" : "#e0483e"); R(-3, -17, 20, 1, o);
+    R(-2, -2, 20, 13, o); R(-1, -1, 18, 11, "#c84a3a"); R(-1, -1, 18, 3, "#9aa3b4"); R(0, 0, 16, 1, "#c3cbd8");
+    R(2, 4, 12, 5, "#f4e4c4"); R(3, 5, 2, 3, "#e0483e"); R(6, 5, 4, 3, "#e0483e"); R(11, 5, 2, 3, "#e0483e");
+    R(1, 10, 4, 4, o); R(11, 10, 4, 4, o); R(2, 11, 2, 2, "#9aa3b4"); R(12, 11, 2, 2, "#9aa3b4");
+    const f = iconSprite("🌟🐟", 9); cx.drawImage(f, p.x, p.y - 9); cx.drawImage(f, p.x + 7, p.y - 9);
+    cx.fillStyle = "#ffffffa0"; for (let i = 0; i < 2; i++) { const k = (tNow * 1.5 + i * .5) % 1; cx.fillRect(p.x + 4 + i * 7 + Math.round(Math.sin(k * 6 + i) * 1.5), p.y - 10 - Math.round(k * 10), 2, 2); }
+  }
+}
+function folkAct(q) {
+  return { mail: S.mail === new Date().toDateString() ? "인사하기" : "편지 받기", jog: "이야기하기", painter: "색깔 놀이", bungeo: "붕어빵 사기", kid: q.hiding ? "찾았다!" : "숨바꼭질", dog: "쓰다듬기", cat: "쓰다듬기",
+    toby: "공 던지기", cousin: q.tag ? "잡았다!" : "같이 놀기", kang: "안기기", gu: "인사하기", bak: "인사하기", kim: S.gran === new Date().toDateString() ? "옷 갈아입기" : "인사하기", uncle: "보드게임", aunt: "인사하기",
+    maxkid: "가위바위보", ruby: "이야기하기", lily: "노래 듣기", mia: "그림 보기" }[q.id] || "이야기하기";
+}
+function petAnimal(o) {
+  if (busy) return;
+  if (o.id === "toby") return tossForToby();
+  if (o.nap > tNow) { hearts.push({ x: o.px, y: o.py, t: tNow, c: "💤", k: 0 }); return toast("쿨쿨… 나비가 낮잠을 자요. 살금살금~"); }
+  o.wait = tNow + 2.5;
+  for (let i = 0; i < 3; i++) hearts.push({ x: o.px + (i - 1) * .35, y: o.py, t: tNow + i * .15, c: "❤️", k: i * 2 });
+  Sound.fx(o.id === "dog" ? "bark" : "meow");
+  toast(o.id === "dog" ? pick(["멍멍! 바둑이가 꼬리를 살랑살랑 흔들어요.", "바둑이가 손을 핥았어요. 간지러워!", "멍! 바둑이가 벌러덩 배를 보여 줘요."]) : pick(["야옹~ 나비가 골골골 노래해요.", "나비가 머리를 쓱쓱 비벼요. 보들보들!", "야옹! 나비가 꼬리로 인사해요."]));
+}
+const LETTERS = [
+  { from: "할머니", text: () => `우리 ${ME.nick}, 잘 지내니?\n할머니네 밭에 당근이 쑥쑥 자랐단다. 놀러 오렴!` },
+  { from: "Jack Teacher", text: () => `Dear ${ME.name},\nYou are doing a great job! See you at school. - Jack` },
+  { from: "촌장님", text: () => `${ME.call}, 늘 마을을 밝게 해 줘서 고맙구나.\n허허, 다음 마을 잔치에도 꼭 오렴!` },
+  { from: "별박사", text: () => "오늘 밤 하늘에서 별똥별이 떨어질지도 몰라!\n소원을 미리 생각해 두렴." },
+  { from: "콩이", text: () => `${ME.call}! 숨바꼭질 하자!\n나는 분수 옆에서 기다릴게. 🐰` },
+  { from: "바둑이", text: () => "멍멍! 멍멍멍! 왈!\n(같이 산책하자는 뜻인 것 같다.)" },
+];
+async function folk(f) {
+  const day = new Date().toDateString(), F = f.name; f.dir = (P.dir + 2) % 4;
+  try {
+    if (f.id === "mail") {
+      if (S.mail === day) return await say(F, pick(["오늘 편지는 벌써 배달했어요!\n내일 또 올게요~", "따르릉! 비켜 주세요~ 아, 아니 자전거가 아니지. 하하!", `${ME.call}, 편지 쓰는 거 좋아해요?\n엄마 아빠께 써 보면 정말 좋아하실 거예요!`]));
+      const L = pick(LETTERS); S.mail = day; Sound.fx("mail");
+      await say(F, `${ME.call}! 편지 왔어요~ 📮\n${josa(L.from, "이/가")} 보낸 편지예요.`);
+      await say("✉️ " + L.from, L.text());
+      if (Math.random() < .6) { const v = pick([20, 30, 50]); S.coin += v; Sound.fx("coin"); hud(); await say("", `편지 봉투 안에 ${won(v)}이 들어 있었다!`); }
+      else await say(F, "내일도 편지 배달 올게요. 안녕~!");
+    } else if (f.id === "jog") {
+      await say(F, pick([`하나 둘! 하나 둘! 할아버지는 매일 마을을 열 바퀴씩 돈단다!`, "헥헥… 아니 안 힘들어! 숨 고르는 중이야. 헥헥.", `우리 ${ME.nick}도 같이 뛸래? 운동하면 머리도 쑥쑥 똑똑해진단다!`, "어이쿠, 신발 끈이 풀렸네. 허허허.", "할아버지가 젊었을 땐 마을에서 제일 빨랐지!\n…지금도 빠르다고!", "물을 꿀꺽꿀꺽 마시면 힘이 펄펄 난단다!"]));
+    } else if (f.id === "painter") {
+      if (await ask(F, `${ME.call}, 안녕! 지금 분수를 그리고 있어.\n그림 그리다 궁금한 게 생겼는데, 색깔 놀이 할래?`, ["좋아요!", "다음에 할래요"]) !== 0) return await say(F, "그래! 언제든 구경 와~ 🎨");
+      const MIX = [["빨강", "노랑", "주황"], ["파랑", "노랑", "초록"], ["빨강", "파랑", "보라"], ["빨강", "하양", "분홍"], ["검정", "하양", "회색"], ["파랑", "하양", "하늘색"]];
+      const [a, b, c] = pick(MIX), opts = shuffle([c, ...shuffle(MIX.map(m => m[2]).filter(x => x !== c)).slice(0, 2)]);
+      const i = await ask(F, `🎨 ${a} + ${b} = ?\n두 물감을 섞으면 무슨 색이 될까?`, opts, null);
+      if (opts[i] === c) {
+        Sound.fx("good"); let gift = "";
+        if (!(f.rest > tNow)) { f.rest = tNow + 30; S.coin += 10; hud(); gift = `\n잘했어! 물감값 ${won(10)} 줄게!`; }
+        await say(F, `딩동댕! ${josa(a, "이랑/랑")} ${josa(b, "을/를")} 섞으면 ${josa(c, "이/가")} 된단다!${gift}`);
+      } else { Sound.fx("bad"); await say(F, `땡! 정답은 ${josa(c, "이에요/예요")}.\n${josa(a, "과/와")} ${josa(b, "을/를")} 섞으면 ${josa(c, "이/가")} 된단다!`); }
+    } else if (f.id === "bungeo") {
+      if (boostUntil > tNow) return await say(F, "벌써 힘이 불끈 났구나!\n신나게 달리다가 또 오렴. 허허.");
+      if (await ask(F, "따끈따끈 붕어빵 하나에 100원!\n먹으면 힘이 불끈 나서 한동안 빨리 달릴 수 있단다.", ["사 먹을래요! (100원)", "다음에 할래요"]) !== 0) return await say(F, "그래, 출출하면 또 오렴!");
+      if (S.coin >= 100) S.coin -= 100;
+      else if (S.bun !== day) { S.bun = day; await say(F, "어이쿠, 돈이 조금 모자라는구나.\n오늘은 할아버지가 하나 그냥 줄게!"); }
+      else return await say(F, "돈이 조금 모자라는구나.\n퀴즈를 풀어서 용돈을 모아 오렴!");
+      hud(); Sound.fx("yum"); boostUntil = tNow + 30;
+      await say("", "냠냠! 겉은 바삭, 속은 달콤한 팥!\n30초 동안 빨리 달릴 수 있어요! 💨");
+    } else if (f.id === "kid") {
+      if (f.hiding) {
+        S.found++; S.coin += 30; Sound.fx("good"); hud();
+        await say(F, `${pick(["앗, 들켰다!", "으악, 찾았다!", "히잉, 벌써 찾았어?"])} ${ME.call}, 진짜 잘 찾는다!\n찾은 상으로 ${won(30)} 줄게!`);
+        await fade(() => kidBack(f));
+        return;
+      }
+      if (await ask(F, `${ME.call}, 나랑 숨바꼭질 하자!\n내가 숨을 테니까 찾아봐! 🐰`, ["좋아요!", "다음에 할래요"]) !== 0) return await say(F, "치, 다음엔 꼭 같이 놀자!");
+      const spot = hideSpot(); if (!spot) return await say(F, "어라, 숨을 곳이 없네. 다음에 하자!");
+      await say(F, "눈 감고 열까지 세기!\n하나, 둘, 셋, 넷… 열! 이제 찾아봐!");
+      await fade(() => { town.solid[at(...f.home)] = 0; Object.assign(f, { x: spot[0], y: spot[1], px: spot[0], py: spot[1], dir: 0, hiding: true, hideAt: tNow, hinted: false }); town.solid[at(...spot)] = 1; });
+      toast("콩이가 숨었어요! 나무 뒤를 살펴보세요. 🐰");
+    }
+    else if (FAMILY_TALK[f.id]) await FAMILY_TALK[f.id](f);
+  } finally { if (!f.route && !f.box && !f.hiding) f.dir = f.face; }
+}
+// 콩이가 숨을 곳: 분수 근처 나무 바로 뒤(위쪽) 칸
+function hideSpot() {
+  const ok = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2 && !town.solid[at(x, y)] && reach[at(x, y)];
+  const c = town.trees.map(([x, y]) => [x, y - 1]).filter(([x, y]) => ok(x, y) && Math.hypot(x - 21, y - 17) < 11 && Math.hypot(x - P.x, y - P.y) > 4 && [[x - 1, y], [x + 1, y], [x, y - 1]].some(([a, b]) => ok(a, b)));
+  return c.length ? pick(c) : null;
+}
+function kidBack(f) {
+  town.solid[at(f.x, f.y)] = 0; Object.assign(f, { x: f.home[0], y: f.home[1], px: f.home[0], py: f.home[1], dir: 0, hiding: false }); town.solid[at(...f.home)] = 1;
+}
+function kidTick(f) {
+  if (!f.hiding || busy || P.map !== "town") return;
+  const t = tNow - f.hideAt;
+  if (!f.hinted && t > 40) { f.hinted = true; const dx = f.x - P.x, dy = f.y - P.y; toast(`콩이 목소리: 히히, 나 ${Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "왼쪽" : "오른쪽") : (dy < 0 ? "위쪽" : "아래쪽")}에 있지롱~`); }
+  if (t > 150 && Math.hypot(P.x - f.home[0], P.y - f.home[1]) > 2) { kidBack(f); toast("콩이: 못 찾았지롱~ 다음엔 꼭 찾아 봐!"); }
+}
+
+// ───────── 가족 공원 ─────────
+const ball = { on: false, x: 0, y: 0, z: 0 };
+const OUTFITS = [
+  { id: "santa", name: "빨간 산타 옷", cloth: "#d8303a", pants: "#d8303a", hat: { sprite: "santa" } },
+  { id: "elf", name: "초록 요정 옷", cloth: "#3f9a55", pants: "#e0483e" },
+  { id: "rain", name: "노란 비옷", cloth: "#ffd84a", pants: "#3f7fe0" },
+  { id: "sailor", name: "하얀 세일러복", cloth: "#f4f6fa", pants: "#2f4f9a" },
+  { id: "knit", name: "포근한 니트", cloth: "#c88a5a", pants: "#5a4a3a" },
+  { id: "dinopj", name: "공룡 잠옷", cloth: "#6ac05a", pants: "#6ac05a", hat: { sprite: "dino" } },
+  { id: "night", name: "밤하늘 별무늬 옷", cloth: "#4a3a9a", pants: "#2a2a4a" },
+  { id: "pinky", name: "분홍 멜빵바지", cloth: "#fff6f0", pants: "#ff8fbf" },
+];
+const fly = (c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: P.px + (i - (n - 1) / 2) * .4, y: P.py, t: tNow + i * .15, c, k: i * 2 }); };
+const flyAt = (q, c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: q.px + (i - (n - 1) / 2) * .4, y: q.py, t: tNow + i * .15, c, k: i * 2 }); };
+function throwBall(from, fx, fy, tx, ty) { Object.assign(ball, { on: true, phase: "fly", from, sx: fx, sy: fy, tx, ty, t0: tNow, x: fx, y: fy, z: 0 }); Sound.fx("toss"); }
+const parkOpen = (x, y) => x >= 17 && x <= 40 && y >= 40 && y <= 48 && !town.solid[at(Math.round(x), Math.round(y))];
+// 하늘이가 공을 던지면 토비가 물어 온다
+function tossForToby() {
+  if (ball.on) return toast("토비가 공을 쫓아가는 중이에요! 🎾");
+  let d = 4; const sx = P.px, sy = P.py;
+  while (d > 1 && !parkOpen(sx + DX[P.dir] * d, sy + DY[P.dir] * d)) d -= .5;
+  if (d <= 1) { const a = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]); d = 3; if (!parkOpen(sx + a[0] * 3, sy + a[1] * 3)) return toast("토비: 멍? 공원 쪽으로 던져 줘요!"); throwBall("me", sx, sy, sx + a[0] * 3, sy + a[1] * 3); }
+  else throwBall("me", sx, sy, sx + DX[P.dir] * d, sy + DY[P.dir] * d);
+  toast(pick(["토비: 멍멍! 공이다~!", "토비가 신나서 꼬리를 흔들며 달려가요!", "슝~ 토비: 왈왈! 내가 가져올게요!"]));
+}
+function tobyTick(f, dt) {
+  const cousin = FOLK.find(q => q.id === "cousin"); let goal = null, sp = f.speed;
+  if (ball.on) {
+    if (ball.phase === "fly") goal = [ball.tx, ball.ty];
+    else if (ball.phase === "ground") { goal = [ball.x, ball.y]; if (Math.hypot(f.px - ball.x, f.py - ball.y) < .35) { ball.phase = "carry"; Sound.fx("bark"); } }
+    else {
+      const who = ball.from === "me" ? [P.px, P.py] : [cousin.px, cousin.py]; goal = who; ball.x = f.px; ball.y = f.py;
+      if (Math.hypot(f.px - who[0], f.py - who[1]) < 1) {
+        ball.on = false; f.wait = tNow + 1.2; flyAt(f, "❤️", 2); Sound.fx("bark");
+        if (ball.from === "cousin") cousin.nextThrow = tNow + 2 + Math.random() * 3; else if (P.map === "town") toast(pick(["토비: 멍멍! 또 던져 줘요! 또요, 또!", "토비가 공을 발 앞에 내려놓고 빤히 쳐다봐요. 또 던져 달래요!", "토비: 왈! 한 번만 더~!"]));
+      }
+    }
+  } else if (f.wait < tNow && Math.hypot(f.px - cousin.px, f.py - cousin.py) > 1.6) { goal = [cousin.px + (f.px < cousin.px ? -1 : 1), cousin.py + .3]; sp = 3; } // 사촌 언니 곁에 붙어 다닌다
+  if (goal) { const dx = goal[0] - f.px, dy = goal[1] - f.py, d = Math.hypot(dx, dy); if (d > .05) { const st = Math.min(d, sp * dt); f.px += dx / d * st; f.py += dy / d * st; f.walk += st; f.moving = true; if (Math.abs(dx) > .05) f.flip = dx > 0; } }
+  else if (!ball.on && Math.hypot(P.px - f.px, P.py - f.py) < 2) f.flip = P.px > f.px;
+  f.x = Math.round(f.px); f.y = Math.round(f.py);
+}
+function cousinTick(f, dt) {
+  if (f.tag) { // 술래잡기: 하늘이에게서 도망간다
+    const left = f.tagEnd - tNow, sec = Math.ceil(left);
+    if (P.map !== "town") { f.tag = false; return false; }
+    if (Math.hypot(P.px - f.px, P.py - f.py) < .85) { f.tag = false; run(() => cousinCaught(f, true)); return true; }
+    if (left <= 0) { f.tag = false; run(() => cousinCaught(f, false)); return true; }
+    if (sec !== f.lastSec && (sec % 5 === 0 || sec <= 3)) { f.lastSec = sec; toast(`🏃 사촌 언니를 잡아라! ${sec}초`); }
+    let best = null, bv = -1e9;
+    for (let a = 0; a < 16; a++) {
+      const ang = a / 16 * Math.PI * 2, nx = f.px + Math.cos(ang) * .6, ny = f.py + Math.sin(ang) * .6;
+      if (!parkOpen(nx, ny) || !parkOpen(nx + .4, ny) || !parkOpen(nx - .4, ny)) continue;
+      const v = Math.hypot(nx - P.px, ny - P.py) * 1.2 - Math.hypot(nx - 28.5, ny - 44.5) * .25 + Math.cos(ang - (f.ang || 0)) * .25;
+      if (v > bv) { bv = v; best = ang; }
+    }
+    if (best !== null && Math.hypot(P.px - f.px, P.py - f.py) < 6) {
+      f.ang = best; const st = f.tagSpeed * dt, dx = Math.cos(best), dy = Math.sin(best);
+      f.px += dx * st; f.py += dy * st; f.walk += st; f.moving = true; f.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 0);
+    } else f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0);
+    f.x = Math.round(f.px); f.y = Math.round(f.py); return true;
+  }
+  // 토비에게 공 던져 주기
+  if (!ball.on && tNow > (f.nextThrow || 3) && f.wait < tNow && Math.hypot(P.px - f.px, P.py - f.py) > 1.6 && Math.abs(f.px - Math.round(f.px)) + Math.abs(f.py - Math.round(f.py)) < .01) {
+    for (let n = 0; n < 10; n++) {
+      const tx = ri(f.box[0], f.box[2]), ty = ri(f.box[1], f.box[3]);
+      if (Math.hypot(tx - f.px, ty - f.py) >= 3 && parkOpen(tx, ty)) { f.dir = Math.abs(tx - f.px) > Math.abs(ty - f.py) ? (tx < f.px ? 1 : 3) : (ty < f.py ? 2 : 0); throwBall("cousin", f.px, f.py, tx, ty); f.wait = tNow + 1.5; f.nextThrow = tNow + 30; return true; }
+    }
+  }
+  return false;
+}
+async function cousinCaught(f, won) {
+  f.dir = (P.dir + 2) % 4;
+  if (won) {
+    S.tagWin++; S.coin += 30; hud(); Sound.fx("good"); flyAt(f, "❤️", 3);
+    await say(f.name, pick([`꺅! 잡혔다! 우리 ${ME.nick} 진짜 빠르다~\n언니가 졌어! 상으로 30원 줄게!`, "으악, 잡혔다! 언니가 일부러 져 준 거 아니다?\n진짜 빨라졌다! 상으로 30원!", `헉헉… ${ME.nick} 달리기 선수 해도 되겠다!\n자, 이긴 상 30원!`]));
+  } else await say(f.name, pick([`메롱~ 언니가 이겼지롱!\n그래도 ${ME.nick} 엄청 빨라졌어. 다시 할래?`, `히히, 못 잡았지?\n${ME.call}, 다음엔 붕어빵 먹고 와 봐! 엄청 빨라진대!`]));
+}
+const BOARD_FACTS = [
+  "문어는 심장이 세 개나 있대.\n파란 피가 흐른다는 것도 알고 있었니?",
+  "꿀벌은 엉덩이춤으로 친구들에게\n꽃이 어디 있는지 알려 준단다.",
+  "체스에서 '나이트'는 L자 모양으로만 움직여.\n말을 타고 껑충 뛰는 거지!",
+  "바둑판에는 점이 361개나 있어.\n가로 19줄, 세로 19줄이거든.",
+  "주사위 마주 보는 두 면을 더하면 언제나 7이야.\n1 뒤에는 6, 2 뒤에는 5! 한번 확인해 봐.",
+  "달팽이는 이빨이 만 개도 넘는대.\n아주아주 작지만 말이야!",
+  "기린은 목이 그렇게 긴데도\n목뼈 개수는 사람이랑 똑같이 일곱 개야.",
+  "윷놀이에서 윷 네 개가 다 엎어지면 '모'!\n다섯 칸이나 갈 수 있지.",
+  "빛은 1초에 지구를 일곱 바퀴 반이나 돌 수 있어.\n세상에서 제일 빠른 달리기 선수지!",
+  "펭귄은 날지 못하지만\n물속에서는 날아다니듯 헤엄친단다.",
+];
+const FOODS = [["🍊", "새콤달콤 귤"], ["🍓", "빨간 딸기"], ["🍠", "따끈한 군고구마"], ["🌰", "고소한 군밤"], ["🍡", "쫀득한 떡"], ["🍌", "노란 바나나"], ["🍎", "아삭한 사과"], ["🍦", "시원한 아이스크림"], ["🌽", "찰옥수수"], ["🍪", "바삭한 쿠키"], ["🍙", "할아버지표 주먹밥"], ["🍇", "달콤한 포도"]];
+// 가족과 반 친구들의 이야기 (이름 → 대화)
+const FAMILY_TALK = {
+  async cousin(f) {
+    if (f.tag) { f.tag = false; return cousinCaught(f, true); }
+    const r = await ask(f.name, pick([`${ME.call}! 언니랑 놀자~ 뭐 하고 놀까?`, `우리 ${ME.nick} 왔다! 언니가 제일 재밌는 거 해 줄게!`, `${ME.call}, 언니 오늘 줄넘기 백 번 했다? 히히.\n우리 뭐 하고 놀까?`]), ["술래잡기 할래요!", "토비랑 공놀이 할래요!", "다음에 할래요"]);
+    if (r === 0) {
+      await say(f.name, "좋아! 언니가 도망갈게.\n25초 안에 언니를 잡아 봐! 준비~ 시작!");
+      Object.assign(f, { tag: true, tagEnd: tNow + 25.5, tagSpeed: 3.5 + (S.shoes ? 2 : 0), lastSec: 0, goal: null, wait: 0 });
+      toast("🏃 사촌 언니를 잡아라! 25초");
+    } else if (r === 1) {
+      await say(f.name, "토비는 공놀이를 세상에서 제일 좋아해!\n토비 앞에 가서 공을 던져 줘~ 계속 또 던져 달라고 할걸?");
+      if (!ball.on) tossForToby();
+    } else await say(f.name, "응! 이따가 꼭 같이 놀자~ 언니 여기 있을게!");
+  },
+  async kang(f) {
+    flyAt(f, "❤️", 4); Sound.fx("good");
+    await say(f.name, pick([
+      `아이고, 우리 ${ME.nick} 왔어?\n할머니가 얼마나 보고 싶었는데~ 이리 와, 꼬옥 안아 줄게!`,
+      `우리 ${ME.nick}는 어쩜 이렇게 예쁠까.\n눈도 예쁘고, 코도 예쁘고, 웃는 건 더 예쁘네!`,
+      `${ME.call}, 밥은 잘 먹었어?\n우리 강아지 배고프면 할머니가 뭐든지 다 해 줄게.`,
+      `할머니는 우리 ${ME.nick}가 세상에서 제일 소중해.\n사랑해, 사랑해, 아주아주 많이 사랑해!`,
+      `퀴즈 푼다며? 틀려도 괜찮아.\n할머니한테는 우리 ${ME.nick}가 언제나 일등이야!`,
+      `아이고 우리 ${ME.nick}, 그새 또 컸네!\n할머니 손 잡고 같이 산책할까?`,
+    ]));
+  },
+  async gu(f) {
+    if (S.veg.length) { // 텃밭 채소로 요리해 주신다
+      const r = await ask(f.name, `오, 우리 ${ME.nick}가 채소를 직접 키웠어?\n할아버지가 맛있게 요리해 줄까?`, ["요리해 주세요!", "그냥 간식 주세요!"]);
+      if (r === 0) return cook(f);
+    }
+    let [e, n] = pick(FOODS);
+    await say(f.name, `오, 우리 ${ME.nick} 왔구나!\n자, 할아버지가 아껴 둔 ${josa(n, "이야/야")}. 이거 먹어 봐라!`);
+    fly(e, 1); Sound.fx("yum"); await say("", `${josa(n, "을/를")} 받았다! 냠냠, 맛있다!`);
+    for (let k = 0; k < 3; k++) {
+      const r = await ask(f.name, pick(["맛있지? 또 줄까?\n할아버지 주머니엔 맛있는 게 많이 숨어 있지!", "한 입 더 먹어라~\n우리 손주 먹는 모습만 봐도 배가 부르다!", "아이고 잘 먹네! 이것도 먹어 볼래?"]), ["또 주세요!", "배불러요!"]);
+      [e, n] = pick(FOODS);
+      if (r !== 0) { await say(f.name, `허허, 그래도 ${josa(n, "은/는")} 하나만 더 먹어라!\n이건 꼭 먹어야 쑥쑥 크지!`); fly(e, 1); Sound.fx("yum"); return; }
+      fly(e, 1); Sound.fx("yum"); await say("", `${josa(n, "을/를")} 또 받았다! 냠냠!`);
+    }
+    await say(f.name, "허허허, 오늘은 여기까지! 나중에 또 오너라.\n할아버지가 더 맛있는 거 구해 놓을게!");
+  },
+  async kim(f) {
+    const day = new Date().toDateString(), left = OUTFITS.filter(o => !S.clothes.includes(o.id));
+    if (S.gran !== day && left.length) {
+      const o = pick(left); S.gran = day; S.clothes.push(o.id); Sound.fx("buy");
+      const r = await ask(f.name, `어머, 우리 멋쟁이 ${ME.nick} 왔네!\n할머니가 시장 갔다가 ${josa(o.name, "을/를")} 사 왔지. 한번 입어 볼래?`, ["입어 볼래요!", "나중에 입을래요"]);
+      if (r === 0) { await fade(() => { S.outfit = o.id; }); flyAt(f, "✨", 3); await say(f.name, pick([`어머머, 세상에! 우리 ${ME.nick} 어쩜 이렇게 멋있니!\n모델 같다, 모델!`, `딱 맞네! 역시 할머니 눈썰미가 최고지?\n우리 ${ME.nick}가 입으니까 옷이 더 예뻐 보인다!`])); }
+      else await say(f.name, "그래그래, 옷장에 넣어 둘게.\n입고 싶을 때 할머니한테 오렴!");
+      return;
+    }
+    if (!S.clothes.length) return say(f.name, "다음에 올 땐 할머니가 예쁜 옷 사 올게!");
+    const cur = S.clothes.indexOf(S.outfit), next = OUTFITS.find(o => o.id === S.clothes[(cur + 1) % S.clothes.length]);
+    const opts = [...(next.id !== S.outfit ? [`${next.name} 입을래요`] : []), "원래 옷 입을래요", "괜찮아요"], sh = 3 - opts.length;
+    const r = sh + await ask(f.name, `${ME.call}, 옷 갈아입어 볼래?\n할머니가 사 준 옷이 ${S.clothes.length > 1 ? `벌써 ${S.clothes.length}벌이나` : "한 벌"} 있네!${left.length ? "" : "\n이제 옷장이 꽉 찼구나!"}`, opts);
+    if (r === 0) { await fade(() => { S.outfit = next.id; }); await say(f.name, `${next.name}도 정말 잘 어울리는구나!\n할머니 눈에는 우리 ${ME.nick}가 제일 멋쟁이야.`); }
+    else if (r === 1) { await fade(() => { S.outfit = null; }); await say(f.name, "원래 옷도 참 예쁘다!\n무얼 입어도 우리 손주는 최고야."); }
+    else await say(f.name, "그래, 오늘도 멋지구나! 호호.");
+  },
+  async bak(f) {
+    const k = rnd(5);
+    if (k === 0) {
+      const r = await ask(f.name, `${ME.call}, 할아버지 손가락 한번 당겨 볼래?\n아주 신기한 일이 일어난단다. 흐흐.`, ["당겨 볼래요!", "안 할래요"]);
+      if (r !== 0) return say(f.name, "에이, 눈치챘구나? 으하하하!");
+      Sound.fx("fart"); await say(f.name, "뿌우우웅~!\n으하하하! 할아버지가 방귀 대장이지롱!");
+    } else if (k === 1) {
+      await say(f.name, `어? ${ME.call}, 귀 뒤에 뭐가 붙어 있는데?\n가만있어 봐…`); Sound.fx("coin"); S.coin += 10; hud(); fly("🪙", 1);
+      await say(f.name, "짜잔! 동전이 나왔네!\n할아버지는 사실 마술사였지롱. 이건 너 가져라!");
+    } else if (k === 2) {
+      await say(f.name, `${ME.call}, 저기 하늘 좀 봐! 코끼리가 날아간다!`); P.dir = 2; await wait(500);
+      await say(f.name, "…속았지? 으하하하!\n코끼리가 어떻게 날아, 이 녀석아. 허허!");
+    } else if (k === 3) {
+      Sound.fx("boing"); await say(f.name, `코 잡았다! ${ME.nick} 코가 여기 있네~\n…돌려받고 싶으면 할아버지한테 뽀뽀!`); flyAt(f, "😘", 1);
+    } else await say(f.name, "할아버지랑 웃음 참기 대결!\n먼저 웃는 사람이 지는 거다… 메롱~ 히히, 웃었지? 할아버지가 이겼다!");
+  },
+  async uncle(f) {
+    const r = await ask(f.name, `오, ${ME.call}! 보드게임 박사 큰아빠야.\n오늘은 뭘 해 볼까?`, ["주사위 대결 할래요!", "재미있는 이야기 해 주세요!", "다음에 할래요"]);
+    if (r === 1) return say(f.name, "큰아빠가 재미있는 거 알려 줄까?\n" + pick(BOARD_FACTS));
+    if (r !== 0) return say(f.name, "그래! 큰아빠는 늘 여기 있을게.\n새 보드게임도 잔뜩 사 놨단다.");
+    await say(f.name, "규칙은 간단해! 둘이 주사위를 하나씩 굴려서\n더 큰 숫자가 나온 사람이 이기는 거야.");
+    for (let k = 0; k < 5; k++) {
+      const a = ri(1, 6), b = ri(1, 6), D = "⚀⚁⚂⚃⚄⚅"; Sound.fx("dice"); await wait(350);
+      let msg = `${ME.nick}: ${D[a - 1]} ${a}   큰아빠: ${D[b - 1]} ${b}\n`;
+      if (a > b) { msg += "와, 이겼다! 큰아빠가 졌네. 운도 실력이지!"; if (!(f.rest > tNow)) { f.rest = tNow + 20; S.coin += 20; hud(); msg += " 상금 20원!"; } Sound.fx("good"); }
+      else if (a < b) { msg += "이번엔 큰아빠가 이겼다! 하하, 다시 해 볼까?"; }
+      else msg += "똑같다! 비겼네. 이런 걸 무승부라고 해.";
+      if (await ask(f.name, msg, ["한 판 더 할래요!", "그만할래요"]) !== 0) break;
+    }
+    await say(f.name, "재미있었다! 보드게임은 이기는 것보다\n같이 웃는 게 더 중요하단다.");
+  },
+  async aunt(f) {
+    const caught = Object.values(S.fish).reduce((a, b) => a + b, 0), lines = [
+      `${ME.call}, 왔구나! 인사도 어쩜 이렇게 잘하니.\n큰엄마는 우리 ${ME.nick}가 정말 기특해!`,
+      `사촌 언니랑 사이좋게 놀아 줘서 고마워.\n${ME.nick} 덕분에 언니가 매일 신나 한단다.`,
+      `벌써 레벨 ${josa(S.lv, "이구나/구나")}! 열심히 공부했나 보네.\n우리 ${ME.nick} 정말 멋지다~`,
+      "힘들면 언제든지 큰엄마한테 와서 쉬어.\n큰엄마가 시원한 보리차 줄게!",
+    ];
+    if (caught) lines.push(`연못에서 물고기를 ${caught}마리나 낚았다며?\n세상에, 우리 ${ME.nick} 낚시왕이네!`);
+    if (S.found) lines.push(`콩이를 ${S.found}번이나 찾았다고?\n눈이 반짝반짝 정말 밝구나!`);
+    if (S.outfit) lines.push(`어머, 옷 새로 입었네? 너무 잘 어울린다!\n할머니가 사 주셨구나?`);
+    flyAt(f, "💛", 2); await say(f.name, pick(lines));
+  },
+  // ── A반 친구들 ──
+  async leo(f) { Sound.fx("roar"); await say(f.name, pick([`크아앙! 나는 티라노사우루스다!\n${ME.call}, 너는 무슨 공룡 할래?`, "내 자동차 봐! 부릉부릉~ 제일 빨라!\n크리스마스에 경찰차 받고 싶어!", "공룡 박물관 가 봤어?\n거기 진짜 큰 뼈 있대! 다음에 같이 가자!"])); },
+  async mia(f) { await say(f.name, pick([`${ME.call}, 이거 봐! 내가 루돌프 그렸어.\n코는 빨간 크레파스로 칠했어!`, `가만있어 봐, 너 그려 줄게… 짜잔!\n${ME.nick} 얼굴이야! 닮았지?`, "하늘색이랑 하얀색 섞으면 눈 오는 하늘이 돼.\n화가 언니가 알려 줬어!"])); flyAt(f, "🎨", 1); },
+  async lily(f) { Sound.fx("level"); flyAt(f, "🎵", 3); await say(f.name, pick(["징글벨~ 징글벨~ 방울 소리 울려라~ 🎵\n나 노래 잘하지?", "눈이 펑펑 오면 좋겠다!\n눈사람 만들고 눈싸움도 하자!", `${ME.call}, 크리스마스 발표회 때 같이 노래하자!\n내가 율동도 알려 줄게.`])); },
+  async noah(f) { await say(f.name, pick(["블록으로 성 쌓는 중이야. 엄청 높지?\n…와르르! 아, 무너졌다. 히히, 다시 하면 돼!", `${ME.call}, 레고로 산타 썰매 만들었어!\n루돌프가 아홉 마리야.`, "나 어제 블록 백 개로 탑 쌓았다?\n선생님이 최고래!"])); },
+  async maxkid(f) {
+    const H = ["✌️ 가위", "✊ 바위", "🖐️ 보"];
+    let r = await ask(f.name, `${ME.call}, 가위바위보 하자!\n내가 A반 가위바위보 챔피언이야!`, [...H, "다음에 할래요"]);
+    for (let k = 0; k < 5 && r < 3; k++) {
+      const j = rnd(3), res = (r - j + 3) % 3; Sound.fx("dice"); await wait(300);
+      const msg = `${ME.nick}: ${H[r]}   Max: ${H[j]}\n` + (res === 0 ? "비겼다! 다시 하자!" : res === 1 ? (Sound.fx("good"), "으악, 졌다! 너 진짜 잘한다!") : "내가 이겼다! 챔피언은 나야~ 히히.");
+      r = await ask(f.name, msg + "\n한 번 더?", [...H, "그만할래요"]);
+    }
+    if (r >= 3) await say(f.name, "다음에 또 하자! 그땐 내가 이길 거야!");
+  },
+  async zoe(f) { await say(f.name, pick(["나 '산타 할아버지의 선물 썰매' 책 다 읽었다!\n산타 할아버지는 굴뚝으로 들어온대.", `${ME.call}, 이 리본 예쁘지? 엄마가 묶어 줬어.\n크리스마스 리본이야!`, "책 읽어 줄까?\n'옛날 옛날에, 눈이 펑펑 오는 마을에…'"])); },
+  async ruby(f) {
+    const r = await ask(f.name, `${ME.call}! 나 산타 할아버지께 편지 쓰는 중이야.\n너는 무슨 선물 받고 싶어?`, ["공룡 장난감이요!", "레고요!", "강아지 인형이요!"], null);
+    await say(f.name, [`공룡! 멋지다!\n산타 할아버지가 꼭 가져다주실 거야.`, "레고 좋아! 같이 만들자!\n내가 편지에 너 것도 써 줄게.", "강아지 인형 귀엽다!\n나도 토비 같은 강아지 갖고 싶어!"][r]);
+  },
+};
+
+// ───────── 하늘이 텃밭 ─────────
+// min: 물을 줄 때 다 자라는 데 걸리는 시간(분). 물을 안 주면 절반 빠르기로 자라요 (시들지는 않아요)
+const CROPS = [
+  { id: "lettuce", name: "상추", icon: "🥬", min: 3, price: 10, sell: 25, dish: ["🥗", "상추 비빔밥"], fact: "상추는 잎을 먹는 채소예요.\n바깥 잎을 따 주면 또 새 잎이 나요!" },
+  { id: "carrot", name: "당근", icon: "🥕", min: 4, price: 15, sell: 35, dish: ["🧃", "당근 주스"], fact: "당근은 땅속에서 자라는 뿌리예요.\n토끼가 정말 좋아하지요!" },
+  { id: "tomato", name: "토마토", icon: "🍅", min: 5, price: 20, sell: 45, dish: ["🍝", "토마토 스파게티"], fact: "토마토는 처음엔 초록색이다가\n햇볕을 듬뿍 받으면 빨갛게 익어요." },
+  { id: "strawberry", name: "딸기", icon: "🍓", min: 6, price: 25, sell: 55, dish: ["🥛", "딸기 우유"], fact: "딸기 겉에 콕콕 박힌 작은 점들이\n사실은 전부 씨앗이에요!" },
+  { id: "corn", name: "옥수수", icon: "🌽", min: 7, price: 30, sell: 65, dish: ["🌽", "버터 군옥수수"], fact: "옥수수 수염 한 가닥 한 가닥이\n알갱이 하나하나와 이어져 있어요." },
+  { id: "sunflower", name: "해바라기", icon: "🌻", min: 8, price: 30, sell: 60, dish: ["🍪", "해바라기씨 쿠키"], fact: "해바라기는 어릴 때 해를 따라\n고개를 빙글빙글 돌려요.\n꽃에서 씨앗을 얻을 수 있어요!" },
+  { id: "watermelon", name: "수박", icon: "🍉", min: 10, price: 40, sell: 90, dish: ["🍧", "시원한 수박 화채"], fact: "수박은 거의 다 물로 되어 있어서\n먹으면 시원하고 달콤해요." },
+  { id: "pumpkin", name: "호박", icon: "🎃", min: 10, price: 40, sell: 90, dish: ["🥣", "달콤한 호박죽"], fact: "세상에서 가장 큰 호박은\n자동차보다도 무거웠대요!" },
+];
+const cropOf = id => CROPS.find(c => c.id === id);
+const STAGES = [0, .2, .45, .75, 1], STAGE_NAME = ["씨앗", "새싹", "잎", "꽃", "다 자람"];
+const stageOf = pl => { const f = pl.prog / (cropOf(pl.c).min * 60); return f >= 1 ? 4 : f >= .75 ? 3 : f >= .45 ? 2 : f >= .2 ? 1 : 0; };
+// 지난번부터 흐른 실제 시간만큼 키운다 (앱을 꺼 둔 동안에도 자라요). 물은 한 단계 자랄 때까지 효과가 있어요
+function grow(pl, now) {
+  if (!pl.c) return; const full = cropOf(pl.c).min * 60; let el = Math.max(0, (now - (pl.t || now)) / 1000); pl.t = now;
+  while (el > 0 && pl.prog < full) {
+    const next = STAGES[stageOf(pl) + 1] * full, rate = pl.wet ? 1 : .5, need = (next - pl.prog) / rate;
+    if (el >= need) { pl.prog = next; el -= need; pl.wet = false; } else { pl.prog += el * rate; el = 0; }
+  }
+}
+// 다음 단계까지 남은 시간(초)
+const leftSec = pl => { const full = cropOf(pl.c).min * 60, next = STAGES[stageOf(pl) + 1] * full; return (next - pl.prog) / (pl.wet ? 1 : .5); };
+let gardenT = 0;
+function gardenTick() {
+  if (tNow - gardenT < 1) return; gardenT = tNow; const now = Date.now();
+  S.plots.forEach(pl => {
+    if (!pl.c) return; grow(pl, now);
+    if (stageOf(pl) === 4 && !pl.told) { pl.told = true; if (P.map !== "title") { toast(`${cropOf(pl.c).icon} ${josa(cropOf(pl.c).name, "이/가")} 다 자랐어요! 텃밭에서 수확해요.`); Sound.fx("coin"); } }
+  });
+}
+const goldCache = {};
+function cropIcon(c, size, kind) {
+  if (kind !== "gold") return iconSprite(c.icon, size);
+  const k = c.id + size; return goldCache[k] || (goldCache[k] = recolor(iconSprite(c.icon, size), l => rgb(l > 170 ? "#fff4b0" : l > 110 ? "#ffd84a" : "#e0a52c")));
+}
+const vegName = v => (v.kind === "gold" ? "황금 " : v.kind === "big" ? "왕 " : "") + cropOf(v.id).name;
+function drawPlot(i, X, Y) {
+  const pl = S.plots[i], R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(X + a, Y + b, w, h); }, o = "#3a2430";
+  R(0, 2, 16, 13, o); R(1, 3, 14, 11, pl.c && pl.wet ? "#5e3a24" : "#9a6a42"); R(1, 3, 14, 2, pl.c && pl.wet ? "#74482c" : "#b4804f");
+  for (let k = 0; k < 3; k++) R(3 + k * 4, 8 + (k % 2), 2, 1, pl.c && pl.wet ? "#4a2c1a" : "#845a36");
+  if (!pl.c) return;
+  const st = stageOf(pl), G = "#4fae4a", g2 = "#7fd06a", sway = Math.round(Math.sin(tNow * 2 + i) * .6);
+  if (st === 0) { R(5, 6, 2, 2, "#f2e6c8"); R(9, 7, 2, 2, "#f2e6c8"); R(7, 9, 2, 1, "#f2e6c8"); }
+  if (st >= 1 && st < 4) { R(7 + sway, 9 - st * 2, 2, 2 + st * 2, G); }
+  if (st === 1) { R(5 + sway, 5, 2, 2, g2); R(9 + sway, 5, 2, 2, g2); }
+  if (st >= 2 && st < 4) { R(3 + sway, 5 - st, 4, 3, o); R(4 + sway, 5 - st, 3, 2, G); R(9 + sway, 4 - st, 4, 3, o); R(9 + sway, 4 - st, 3, 2, g2); R(4 + sway, 8 - st, 3, 2, g2); R(9 + sway, 7 - st, 3, 2, G); }
+  if (st === 3) { const fc = { tomato: "#ffd84a", strawberry: "#fff", corn: "#e8d080", sunflower: "#ffd84a", watermelon: "#ffd84a", pumpkin: "#ffb84a" }[pl.c] || "#fff"; R(6 + sway, -2, 4, 4, o); R(7 + sway, -1, 2, 2, fc); R(5 + sway, -1, 1, 2, fc); R(10 + sway, -1, 1, 2, fc); }
+  if (st === 4) { // 다 자란 작물: 통통 튄다
+    const c = cropOf(pl.c), big = pl.big, sz = big ? 22 : 15, b = Math.floor(tNow * 3 + i) % 2;
+    cx.drawImage(cropIcon(c, sz, pl.gold ? "gold" : ""), X + 8 - sz / 2, Y + 11 - sz - b);
+    if (Math.floor(tNow * 4 + i) % 4 === 0) { R(13, -2 - (big ? 6 : 0), 1, 3, "#fff"); R(12, -1 - (big ? 6 : 0), 3, 1, "#fff"); }
+  } else if (!pl.wet) cx.drawImage(iconSprite("💧", 9), X + 11, Y - 12 - Math.floor(tNow * 2) % 2); // 목말라요
+}
+function plotTarget(i, x, y) {
+  const pl = S.plots[i];
+  if (!pl.c) return { plot: i, x, y, name: "빈 밭", act: "씨앗 심기" };
+  const c = cropOf(pl.c), st = stageOf(pl);
+  return { plot: i, x, y, name: `${c.name} (${STAGE_NAME[st]})`, act: st === 4 ? "수확하기" : pl.wet ? "자라는 중" : "물 주기" };
+}
+function usePlot(i) {
+  if (busy) return; const pl = S.plots[i];
+  if (!pl.c) return run(() => plant(i));
+  grow(pl, Date.now()); const c = cropOf(pl.c), st = stageOf(pl);
+  if (st === 4) return run(() => harvest(i));
+  if (!pl.wet) { // 물 주기는 창 없이 바로
+    pl.wet = true; Sound.fx("water"); for (let k = 0; k < 3; k++) hearts.push({ x: PLOTS[i][0] + (k - 1) * .3, y: PLOTS[i][1] + .3, t: tNow + k * .1, c: "💧", k });
+    toast(pick([`촉촉! ${josa(c.name, "이/가")} 물을 꿀꺽꿀꺽 마셔요.`, `💧 물을 줬어요! 이제 ${josa(c.name, "이/가")} 두 배로 빨리 자라요.`, "쏴아~ 시원하다! 쑥쑥 자라라~"])); save(); return;
+  }
+  const m = Math.max(1, Math.ceil(leftSec(pl) / 60));
+  toast(`${c.icon} ${STAGE_NAME[st]}! 다음 단계까지 ${m}분쯤 남았어요. 물은 충분해요!`);
+}
+async function plant(i) {
+  const pick0 = await grid("씨앗 심기", "💰 " + won(S.coin), CROPS.map(c => { const n = S.seeds[c.id] || 0; return {
+    icon: itemIcon({ icon: c.icon }), name: c.name, sub: n ? `씨앗 ${n}개` : `${won(c.price)} · ${c.min}분`, cls: !n && S.coin < c.price ? "poor" : "",
+    desc: `${c.name} 씨앗: ${n ? `가지고 있는 씨앗을 심어요 (${n}개)` : won(c.price)} · 물을 주면 ${c.min}분이면 다 자라요` }; }), 4, 0, "어떤 씨앗을 심을까요?");
+  if (pick0 < 0) return;
+  const c = CROPS[pick0];
+  if (S.seeds[c.id]) S.seeds[c.id]--;
+  else if (S.coin < c.price) { Sound.fx("bad"); return say("", `${c.name} 씨앗을 사려면 ${won(c.price - S.coin)}이 더 필요해요.\n퀴즈를 풀어서 용돈을 모아 봐요!`); }
+  else S.coin -= c.price;
+  hud(); Sound.fx("buy");
+  S.plots[i] = { c: c.id, prog: 0, wet: false, t: Date.now(), told: false, gold: Math.random() < .05, big: c.id === "pumpkin" && Math.random() < .3 };
+  await say("", `${c.name} 씨앗을 콕콕 심었어요! 🌱\n물을 주면 두 배로 빨리 자라요. 💧 표시가 보이면 또 물을 줘요!`);
+}
+async function harvest(i) {
+  const pl = S.plots[i], c = cropOf(pl.c), kind = pl.gold ? "gold" : pl.big ? "big" : "", first = !S.cropBook[c.id];
+  S.plots[i] = { c: null }; S.veg.push({ id: c.id, kind }); S.cropBook[c.id] = (S.cropBook[c.id] || 0) + 1; if (kind === "gold") S.cropGold[c.id] = true;
+  Sound.fx(kind ? "level" : "good"); hearts.push({ x: PLOTS[i][0], y: PLOTS[i][1], t: tNow, c: c.icon, k: 0 });
+  const name = vegName({ id: c.id, kind });
+  let msg = kind === "gold" ? `번쩍번쩍! ✨ 황금 ${josa(c.name, "이/가")} 나왔어요!\n아주아주 귀한 거예요!` : kind === "big" ? `우와아! 엄청 커다란 왕 호박이에요! 🎃\n혼자 들기 힘들 만큼 무거워요!` : `영차! ${josa(name, "을/를")} 수확했어요!`;
+  if (c.id === "sunflower") { const a = pick(CROPS), b = pick(CROPS); S.seeds[a.id] = (S.seeds[a.id] || 0) + 1; S.seeds[b.id] = (S.seeds[b.id] || 0) + 1; msg += `\n해바라기 꽃에서 ${a.name} 씨앗과 ${b.name} 씨앗이 나왔어요!`; }
+  await say("", msg);
+  if (first) await say("", `🆕 작물 도감에 ${josa(c.name, "을/를")} 올렸어요!\n${c.fact}`);
+  await say("", pick(["빵집 아저씨께 팔면 용돈을 받을 수 있어요.", "외할아버지께 가져가면 요리를 해 주세요!", "빈 밭에 또 씨앗을 심어 볼까요?"]));
+  if (CROPS.every(k => S.cropBook[k.id]) && !S.cropDone) { S.cropDone = true; Sound.fx("level"); await say("", `🌻 작물 도감 완성! 🌻\n${ME.nick}는 이제 진짜 농부예요! 농부 할머니도 깜짝 놀라실 거예요.`); }
+}
+async function sellVeg(n) {
+  const price = v => cropOf(v.id).sell * (v.kind === "gold" ? 5 : v.kind === "big" ? 3 : 1), sum = S.veg.reduce((a, v) => a + price(v), 0);
+  const cnt = {}; S.veg.forEach(v => cnt[vegName(v)] = (cnt[vegName(v)] || 0) + 1);
+  const list = Object.entries(cnt).map(([k, v]) => `${k} ${v}개`).join(", ");
+  if (await ask(n.name, `${list}…\n전부 ${won(sum)}에 사도 될까?`, ["팔래요!", "다음에 팔래요"]) !== 0) return say(n.name, "그래, 언제든지 가져오렴!");
+  const berry = S.veg.some(v => v.id === "strawberry"); S.veg = []; S.coin += sum; hud(); Sound.fx("coin");
+  await say(n.name, `고맙다! 이걸로 맛있는 빵을 만들어야겠다.\n여기 ${won(sum)}!`);
+  if (berry && !S.cake) { S.cake = true; flyAt(n, "🍰", 2); Sound.fx("yum"); await say(n.name, `${ME.nick}가 키운 딸기로 딸기 케이크를 만들었단다!\n오늘부터 우리 빵집 새 메뉴야. 첫 조각은 ${ME.nick} 거! 🍰`); }
+}
+async function cook(f) {
+  const i = rnd(S.veg.length), v = S.veg[i], c = cropOf(v.id), [e, dish] = c.dish; S.veg.splice(i, 1);
+  await say(f.name, `${josa(vegName(v), "으로/로")} 뭘 만들까… 옳지!\n할아버지 특제 ${dish}! 조금만 기다려라~`);
+  await fade(() => { }); fly(e, 2); Sound.fx("yum"); boostUntil = tNow + 30;
+  await say(f.name, `짜잔! ${dish} 완성! ${e}\n우리 손주가 키운 거라 세상에서 제일 맛있구나!`, "냠냠! 힘이 펄펄 나요!\n30초 동안 빨리 달릴 수 있어요! 💨");
+}
+async function cropBookPanel() {
+  const have = v => S.veg.filter(x => x.id === v).length;
+  await grid("작물 도감", `${CROPS.filter(c => S.cropBook[c.id]).length} / ${CROPS.length}`, CROPS.map(c => { const n = S.cropBook[c.id] || 0; return {
+    icon: itemIcon({ icon: c.icon }), name: n ? c.name + (S.cropGold[c.id] ? " ✨" : "") : "? ? ?", sub: n ? `${n}번 수확${have(c.id) ? ` · ${have(c.id)}개 있음` : ""}` : "", cls: n ? "" : "unknown",
+    desc: n ? c.fact.replace(/\n/g, " ") : "텃밭에 씨앗을 심어 키워 봐요!" }; }), 4);
+}
+
+// ───────── 같이 놀기 ─────────
+const PID_KEY = "quiz-village-pid";
+const myPid = (() => { let v = ""; try { v = localStorage.getItem(PID_KEY) || ""; } catch (e) { } if (!/^[a-z0-9]{10}$/.test(v)) { v = [...Array(10)].map(() => "abcdefghijklmnopqrstuvwxyz0123456789"[rnd(36)]).join(""); try { localStorage.setItem(PID_KEY, v); } catch (e) { } } return v; })();
+const friends = {}, myEmote = { c: "", k: 0, t: 0 };
+const EMOTES = [["👋", "안녕!"], ["❤️", "사랑해!"], ["😂", "하하하!"], ["👍", "최고야!"], ["🏃", "같이 놀자!"], ["🎁", "선물 줄게!"], ["😮", "우와!"], ["🙏", "고마워!"], ["😴", "졸려…"]];
+function myState() {
+  if (P.map === "title") return null; const pt = S.pet && itemOf(S.pet);
+  return { n: ME.name.slice(0, 12), m: P.map, x: Math.round(P.px * 100) / 100, y: Math.round(P.py * 100) / 100, d: P.dir, w: P.moving ? 1 : 0, lk: JSON.stringify(myLook()), pt: pt ? pt.icon : "", j: jumps, e: myEmote.c ? myEmote.c + myEmote.k : "" };
+}
+function joinRoom(code) { S.room = code; Net.start(ONLINE_URL, code, myPid, myState); updateEmoteBtn(); save(); }
+function leaveRoom() { Net.stop(); S.room = ""; for (const id in friends) { friends[id].el.remove(); delete friends[id]; } updateEmoteBtn(); save(); }
+function updateEmoteBtn() { $("#b-emote").classList.toggle("hide", !Net.room); $("#h-net").textContent = Net.room ? `👫 ${Object.keys(friends).length + 1}` : ""; }
+let netT = 0;
+function netTick(dt) {
+  if (!Net.room) return;
+  const list = Net.list(), seen = new Set();
+  for (const d of list) {
+    seen.add(d.id); let f = friends[d.id];
+    if (!f) {
+      const el = document.createElement("div"); el.className = "label friend hide"; $("#labels").append(el);
+      f = friends[d.id] = { el, rx: d.x, ry: d.y, walk: 0, jt: -9, j: d.j, e: d.e, et: 0, jh: 0 };
+      if (P.map !== "title" && tNow > 3) toast(`🙋 ${josa(String(d.n || "친구"), "이/가")} 마을에 왔어요!`);
+    }
+    let look; try { look = JSON.parse(d.lk); if (look.hat && !HATS[look.hat.sprite]) delete look.hat; } catch (e) { look = LOOKS[1]; }
+    Object.assign(f, { n: String(d.n || "친구").slice(0, 12), m: d.m, x: d.x, y: d.y, dir: d.d | 0, mv: !!d.w, look, pt: typeof d.pt === "string" ? d.pt : "" });
+    if (f.el.textContent !== f.n) f.el.textContent = f.n;
+    if (d.j !== f.j) { f.j = d.j; f.jt = tNow; }
+    if (d.e && d.e !== f.e) { f.e = d.e; f.ec = EMOTES.map(e => e[0]).find(e => d.e.startsWith(e)) || ""; f.et = tNow + 4; if (f.m === P.map) Sound.fx("blip"); }
+    // 받은 위치로 부드럽게 따라간다 (너무 멀면 순간이동)
+    const dx = f.x - f.rx, dy = f.y - f.ry, dist = Math.hypot(dx, dy);
+    if (dist > 4) { f.rx = f.x; f.ry = f.y; } else { const k = Math.min(1, dt * 10); f.rx += dx * k; f.ry += dy * k; f.walk += dist * k; }
+    f.moving = f.mv || dist > .05;
+    const jt = tNow - f.jt; f.jh = jt >= 0 && jt < .5 ? Math.round(Math.sin(jt / .5 * Math.PI) * 12) : 0;
+  }
+  for (const id in friends) if (!seen.has(id)) { if (P.map !== "title") toast(`👋 ${josa(String(friends[id].n), "이/가")} 집에 갔어요.`); friends[id].el.remove(); delete friends[id]; }
+  if (tNow - netT > .5) { netT = tNow; updateEmoteBtn(); }
+}
+function emoteBubble(c, x, y) {
+  cx.fillStyle = "#3a2430"; cx.fillRect(x - 1, y - 1, 18, 17); cx.fillStyle = "#fff"; cx.fillRect(x, y, 16, 15); cx.fillStyle = "#3a2430"; cx.fillRect(x + 6, y + 15, 4, 2); cx.fillStyle = "#fff"; cx.fillRect(x + 7, y + 15, 2, 1);
+  cx.drawImage(iconSprite(c, 12), x + 2, y + 2);
+}
+function drawFriend(f, shadow) {
+  const x = Math.round(f.rx * T), y = Math.round(f.ry * T), fr = f.jh ? 1 : f.moving ? [1, 0, 2, 0][Math.floor(f.walk * 2.4) % 4] : 0;
+  if (f.pt) { const bx = x - DX[f.dir] * 13, by = y - DY[f.dir] * 10; shadow(bx, by, 9); cx.drawImage(iconSprite(f.pt, 18), bx - 1, by - 3); }
+  shadow(x, y, f.jh > 6 ? 7 : 10);
+  try { cx.drawImage(charSprite(f.look, f.dir, fr), x, y - 6 - HEADROOM - (fr ? 1 : 0) - f.jh); } catch (e) { }
+  if (f.et > tNow && f.ec) emoteBubble(f.ec, x, y - 30 - f.jh);
+}
+async function emotePanel() {
+  const i = await grid("이모티콘 보내기", Net.room ? `방 ${Net.room}` : "", EMOTES.map(([e, t]) => ({ icon: itemIcon({ icon: e }), name: t })), 3, 0, "친구들에게 보여 줄 표정을 골라요");
+  if (i < 0) return;
+  myEmote.c = EMOTES[i][0]; myEmote.k = (myEmote.k + 1) % 100; myEmote.t = tNow + 4; Net.push(true);
+}
+function askCode(box, cur) {
+  return new Promise(res => {
+    const t = document.createElement("input"), ok = document.createElement("button"), x = document.createElement("button");
+    Object.assign(t, { type: "text", maxLength: 12, value: cur || "", placeholder: "예: IAN123", autocomplete: "off", spellcheck: false, enterKeyHint: "done", autocapitalize: "characters" });
+    const done = v => { nav = null; t.blur(); Sound.fx(v ? "ok" : "back"); res(v); };
+    ok.textContent = "들어가기"; x.textContent = "그만두기";
+    ok.onclick = () => { const v = t.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (v.length < 4) { Sound.fx("bad"); toast("영어와 숫자로 4글자 이상 써 주세요"); t.focus(); return; } done(v); };
+    x.onclick = () => done(null);
+    t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ok.click(); } });
+    box.replaceChildren(t, ok, x); setNav([ok, x], 2, () => done(null)); t.focus();
+  });
+}
+async function onlineMenu() {
+  $("#panel").classList.add("hide");
+  if (!Net.ready) return say("", "같이 놀기는 아직 준비 중이에요.\n어른이 게임에 Firebase 주소를 넣어 주면 친구와 한 마을에서 놀 수 있어요!");
+  if (Net.room) {
+    const n = Net.list().length, st = Net.status === "error" ? "\n(인터넷 연결을 확인하고 있어요…)" : "";
+    const r = await ask("", `👫 ${Net.room} 방에서 놀고 있어요.\n지금 친구 ${n}명이 같은 마을에 있어요.${st}`, ["계속 놀래요", "이모티콘 보내기", "방에서 나가기"]);
+    if (r === 1) return emotePanel();
+    if (r === 2) { leaveRoom(); toast("방에서 나왔어요. 이제 혼자 놀아요."); }
+    return;
+  }
+  const p = $("#panel"); p.classList.remove("hide"); p.innerHTML = `<h2><div>👫 같이 놀기</div></h2><p class="foot" style="margin:.2rem 0 .6rem">가족끼리 정한 방 코드를 똑같이 쓰면 같은 마을에서 만나요!</p><div class="naming"></div>`;
+  const v = await askCode(p.querySelector(".naming"), S.room); p.classList.add("hide");
+  if (!v) return;
+  joinRoom(v); Sound.fx("level");
+  await say("", `👫 ${v} 방에 들어왔어요!\n같은 방 코드를 쓴 가족이 오면 마을에 나타나요.\n💬 버튼으로 이모티콘을 보낼 수 있어요.`);
+}
+
+// ───────── 만나기 ─────────
+function interact() {
+  const t = target(); if (!t) return;
+  const dx = t.x - P.px, dy = t.y - P.py; P.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 3) : (dy < 0 ? 2 : 0);
+  if (t.say) run(() => say(t.name, pick([].concat(t.say)))); // 대사가 여러 개면 그중 하나
+  else if (t.n) run(() => talk(t.n));
+  else if (t.o) { if (t.o.icon) petAnimal(t.o); else run(() => folk(t.o)); }
+  else if (t.plot !== undefined) usePlot(t.plot);
+  else if (t.f) run(() => family(t.f));
+  else if (t.k) run(() => shop(t.k));
+  else if (t.h) run(() => enter(t.h));
+  else if (t.item) run(async () => {
+    const r = await ask(t.item.name, t.item.desc, ["그대로 두기", "가방에 넣기"], 0);
+    if (r === 1) { delete S.placed[t.x + "," + t.y]; toast(`${josa(t.item.name, "을/를")} 가방에 넣었다!`); }
+  });
+  else if (t.bed) run(async () => {
+    if (await ask("포근한 침대", "한숨 잘까?\n자고 나면 마을 친구들이 새 퀴즈를 준비해 줄 거야.", ["잘래요!", "안 졸려요"]) === 0) {
+      await fade(() => { }); $("#fade").style.opacity = 1; await wait(900); NPCS.forEach(n => n.rest = n.fishRest = 0); $("#fade").style.opacity = 0; Sound.fx("level");
+      await say("", "쿨쿨… 아, 잘 잤다!\n마을 친구들이 다시 퀴즈를 준비했어!");
+    }
+  });
+  else if (t.pig) run(async () => {
+    const day = new Date().toDateString();
+    if (S.gift === day) return say("돼지저금통", "꿀꿀! 오늘 용돈은 벌써 꺼냈어.\n내일 또 만나자!");
+    S.gift = day; S.coin += CONFIG.dailyGift; Sound.fx("coin"); hud(); await say("돼지저금통", `꿀꿀! ${ME.call}, 오늘도 와 줬구나!\n오늘의 용돈 ${won(CONFIG.dailyGift)}을 받았다!`);
+  });
+}
+async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 아이템 이야기를 해 준다
+  f.dir = (P.dir + 2) % 4;
+  const st = Object.entries(S.stat).filter(([, v]) => v.all), best = [...st].sort((a, b) => b[1].ok - a[1].ok)[0], pt = S.pet && itemOf(S.pet), lines = [];
+  if (f.id === "mom") {
+    lines.push(`우리 ${ME.nick} 왔구나! 밖에서 재미있게 놀았어?`, `${ME.call}, 틀려도 괜찮아.\n열심히 생각하는 네 모습이 엄마는 제일 자랑스러워.`, "집에 왔으면 손부터 씻자! 뽀득뽀득~", "졸리면 침대에서 한숨 자렴.\n친구들이 새 퀴즈를 준비해 줄 거야.", `엄마는 ${ME.nick}를 세상에서 제일 사랑해!`);
+    if (best && best[1].ok) lines.push(`${josa(SUBNAME[best[0]], "을/를")} 벌써 ${best[1].ok}문제나 한 번에 맞혔다며?\n정말 멋지다!`);
+    if (pt) lines.push(`${josa(pt.name, "이/가")} 널 정말 좋아하나 봐.\n졸졸 따라다니는 게 귀엽네!`);
+  } else {
+    lines.push(`오, ${CONFIG.name === ME.name ? "우리 " : ""}${ME.nick}! 오늘은 어떤 퀴즈를 풀었니?`, "돼지저금통은 열어 봤니?\n매일 하루에 한 번 용돈이 들어 있단다.", `${ME.call}, 아빠랑 하이파이브! 짝!`, "용돈은 차곡차곡 모으면\n더 멋진 걸 살 수 있단다.");
+    if (S.lv >= 3) lines.push(`벌써 레벨 ${josa(S.lv, "이라니/라니")}, 아빠보다 똑똑해지겠는걸?`);
+    const want = ALL.filter(i => !S.own.includes(i.id)).sort((a, b) => a.price - b.price).find(i => i.price > S.coin);
+    if (want) lines.push(`${want.name}, 갖고 싶지 않니?\n${won(want.price - S.coin)}만 더 모으면 살 수 있겠구나!`);
+  }
+  let i; do { i = rnd(lines.length); } while (lines.length > 1 && lines[i] === f.last); f.last = lines[i];
+  try { await say(f.name, lines[i]); } finally { f.dir = f.face; }
+}
+async function enter(h) {
+  Sound.fx("door");
+  const r = ROOMS[h.id]; await fade(() => warp(h.id, r.door[0], r.door[1] - 1, 2));
+}
+
+// ───────── 퀴즈 ─────────
+function opts4(ans, make) { const s = new Set([ans]); let g = 0; while (s.size < 4 && g++ < 300) { const v = make(); if (v >= 0) s.add(v); } let k = 1; while (s.size < 4) s.add(ans + k++); return [...s]; }
+const near = (a, d) => () => a + pick([-1, 1]) * ri(1, d);
+const GEN = {
+  math: [
+    () => { const t = rnd(4);
+      if (t === 0) { const a = ri(1, 5), b = ri(1, 5); return [`${a} + ${b} = ?`, opts4(a + b, near(a + b, 3)), `${a}개에 ${b}개를 더하면 ${a + b}개!`]; }
+      if (t === 1) { const a = ri(3, 9), b = ri(1, a - 1); return [`${a} - ${b} = ?`, opts4(a - b, near(a - b, 3)), `${a}개에서 ${b}개를 빼면 ${a - b}개!`]; }
+      if (t === 2) { const n = ri(3, 9), e = pick(["🍎", "🐥", "⭐", "🍓", "🚗"]); return [`모두 몇 개일까?\n${e.repeat(n)}`, opts4(n, near(n, 2)), `하나, 둘, 셋… 모두 ${n}개!`, `그림이 모두 몇 개일까?`]; }
+      const a = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 4), m = Math.max(...a); return ["가장 큰 수는 무엇일까?", [m, ...a.filter(x => x !== m)], `${josa(m, "이/가")} 가장 커요!`]; },
+    () => { const t = rnd(4);
+      if (t === 0) { const a = ri(11, 59), b = ri(5, 39); return [`${a} + ${b} = ?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2, -2])), `${a} 더하기 ${josa(b, "은/는")} ${a + b}!`]; }
+      if (t === 1) { const a = ri(21, 90), b = ri(5, a - 5); return [`${a} - ${b} = ?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2, -2])), `${a} 빼기 ${josa(b, "은/는")} ${a - b}!`]; }
+      if (t === 2) { const a = ri(2, 9), b = ri(2, 9); return [`구구단! ${a} × ${b} = ?`, opts4(a * b, () => a * b + pick([-a, a, -b, b, 1, -1])), `${a}씩 ${b}번 더하면 ${a * b}!`]; }
+      const s = ri(1, 9), d = ri(2, 5), q = [0, 1, 2, 3].map(i => s + d * i); return [`규칙을 찾아봐!\n${q.join(", ")}, ?`, opts4(s + d * 4, near(s + d * 4, 4)), `${d}씩 커지고 있어요.`]; },
+    () => { const t = rnd(5);
+      if (t === 0) { const a = ri(12, 49), b = ri(3, 9); return [`${a} × ${b} = ?`, opts4(a * b, () => a * b + pick([-10, 10, -b, b, 20])), `${a} × ${b} = ${a * b}`]; }
+      if (t === 1) { const b = ri(3, 9), q = ri(11, 39); return [`${b * q} ÷ ${b} = ?`, opts4(q, near(q, 5)), `${b} × ${q} = ${b * q}이니까!`]; }
+      if (t === 2) { const a = ri(2, 20), b = ri(2, 9), c = ri(2, 9); return [`${a} + ${b} × ${c} = ?`, opts4(a + b * c, () => pick([(a + b) * c, a + b * c + ri(1, 9), a + b * c - ri(1, 9)])), "곱셈을 덧셈보다 먼저 계산해요!"]; }
+      if (t === 3) { const a = ri(3, 12), b = ri(3, 12); return [`가로 ${a}cm, 세로 ${b}cm인\n직사각형의 넓이는 몇 ㎠일까?`, opts4(a * b, () => pick([2 * (a + b), a * b + a, a * b - b, a + b])), `가로 × 세로 = ${a * b}㎠`]; }
+      const p = pick([10, 20, 25, 50]), n = ri(1, 9) * 100; return [`${n}의 ${p}%는 얼마일까?`, opts4(n * p / 100, () => n * p / 100 + pick([-10, 10, 20, -20, 5, 50])), `${n} × ${p} ÷ 100 = ${n * p / 100}`]; },
+  ],
+  money: [
+    () => { const t = rnd(2);
+      if (t === 0) { const n = ri(2, 6); return [`100원짜리 동전이 ${n}개 있어.\n모두 얼마일까?`, opts4(n * 100, () => n * 100 + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `100원이 ${n}개면 ${won(n * 100)}!`]; }
+      const a = ri(1, 4), b = ri(1, 4); return [`🍪 쿠키 ${a}개랑 🍩 도넛 ${b}개를 샀어.\n빵은 모두 몇 개일까?`, opts4(a + b, near(a + b, 2)).filter(v => v > 0).map(v => v + "개"), `${a}개 더하기 ${b}개는 ${a + b}개!`]; },
+    () => { const t = rnd(3), it = pick(["🥐 크루아상", "🍩 도넛", "🍞 식빵", "🧁 컵케이크"]);
+      if (t === 0) { const p = ri(2, 9) * 100; return [`${it} 값은 ${won(p)}이야.\n1,000원을 내면 거스름돈은 얼마일까?`, opts4(1000 - p, () => 1000 - p + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `1,000원 - ${won(p)} = ${won(1000 - p)}`]; }
+      if (t === 1) { const a = ri(2, 9) * 100, b = ri(2, 9) * 100; return [`${won(a)}짜리 쿠키와 ${won(b)}짜리 우유를 사면\n모두 얼마일까?`, opts4(a + b, () => a + b + pick([-200, -100, 100, 200])).map(won), `${won(a)} + ${won(b)} = ${won(a + b)}`]; }
+      const p = ri(1, 5) * 100, n = ri(2, 5); return [`${it}이 하나에 ${won(p)}이야.\n${n}개를 사면 얼마일까?`, opts4(p * n, () => p * n + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `${won(p)} × ${n} = ${won(p * n)}`]; },
+    () => { const t = rnd(3);
+      if (t === 0) { const p = ri(5, 19) * 100, n = ri(3, 6), pay = 20000; return [`${won(p)}짜리 빵을 ${n}개 사고 ${won(pay)}을 냈어.\n거스름돈은 얼마일까?`, opts4(pay - p * n, () => pay - p * n + pick([-1000, 1000, -500, 500, 100])).map(won), `${won(pay)} - ${won(p * n)} = ${won(pay - p * n)}`]; }
+      if (t === 1) { const p = ri(2, 9) * 1000, d = pick([10, 20, 30, 50]), a = p * (100 - d) / 100; return [`${won(p)}짜리 케이크를 ${d}% 할인해서 판대!\n얼마를 내면 될까?`, opts4(a, () => a + pick([-500, 500, 1000, -100, 100])).filter(v => v > 0).map(won), `${won(p * d / 100)}을 깎아 줘서 ${won(a)}!`]; }
+      const n = ri(3, 8), p = ri(3, 15) * 100; return [`똑같은 쿠키 ${n}개의 값이 ${won(n * p)}이래.\n쿠키 한 개는 얼마일까?`, opts4(p, () => p + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `${won(n * p)} ÷ ${n} = ${won(p)}`]; },
+  ],
+};
+function nextQuiz(sub, lv, asked) {
+  if (GEN[sub]) { let q, g = 0; do { q = GEN[sub][lv](); } while (asked.has(q[0]) && g++ < 30); asked.add(q[0]); return { q: q[0], a: q[1].map(String), ex: q[2], voice: q[3], done() { } }; }
+  const list = QUIZZES[sub][lv], key = sub + lv; let used = S.used[key] || [];
+  let pool = list.map((_, i) => i).filter(i => !used.includes(i) && !asked.has(lv + ":" + i));
+  if (!pool.length) { used = S.used[key] = []; pool = list.map((_, i) => i).filter(i => !asked.has(lv + ":" + i)); }
+  const i = pick(pool); asked.add(lv + ":" + i);
+  // 맞힌 문제만 '푼 문제'로 기록하므로 틀린 문제는 나중에 다시 나온다
+  return { q: list[i][0], a: list[i][1], ex: list[i][2], done() { (S.used[key] = S.used[key] || []).push(i); } };
+}
+let curQ = null, curEn = false;
+// 레벨에 맞는 문제 난이도 (0 새싹, 1 저학년, 2 고학년). 경계에서는 섞여 나오며 조금씩 늘어난다
+function quizLevel() {
+  const chance = ([a, b]) => S.lv < a ? 0 : S.lv >= b ? 1 : (S.lv - a + 1) / (b - a + 1);
+  return Math.random() < chance(CONFIG.highLevels) ? 2 : Math.random() < chance(CONFIG.midLevels) ? 1 : 0;
+}
+// 퀴즈 때 주민이 하는 말. Jack 선생님(영어 퀴즈)은 영어로만 말한다
+const TALK = {
+  ko: {
+    rest: ["아까 정말 잘했어! 새 퀴즈를 준비하는 중이야.\n그동안 다른 친구들도 만나 봐!", "조금만 쉬었다 하자~\n집에서 한숨 자고 와도 좋아!"],
+    ask: "퀴즈 풀어 볼래?", yes: "좋아요!", no: "다음에 할래요", bye: "그래, 언제든지 또 와!",
+    quitSum: v => `그래, 여기까지 하자! 잘했어.\n이번에 번 용돈은 ${won(v)}이야.`, quit0: "그래, 괜찮아!\n풀고 싶을 때 언제든지 또 와.",
+    all: "우아, 전부 맞혔잖아! 정말 대단해!", some: "잘했어! 끝까지 생각하는 모습이 멋졌어.", none: "어려웠지? 끝까지 풀어 본 게 제일 멋진 거야!",
+    sum: v => `\n이번에 번 용돈은 모두 ${won(v)}!`, again: "\n다음에 또 도전해 보자!",
+    head: n => `${n.name}의 ${n.tag}`, count: k => `${k + 1}번째 문제 / ${CONFIG.roundSize}문제`, read: () => ui("🔊 읽어주기 (R)", "🔊 읽어주기"), stop: () => ui("그만하기 (X)", "그만하기"),
+    quitQ: "문제를 그만 풀까요?", quitYes: "네, 그만할래요", quitNo: "아니요, 더 풀래요", next: () => ui("다음 (Space)", "다음 ▶"),
+    good: v => `딩동댕! ${won(v)}을 벌었어!`, oops: "앗, 아쉽다!", retry: "괜찮아, 한 번 더 생각해 보자!", reveal: "정답은 이거였어!", later: " 다음엔 꼭 맞힐 수 있어!", num: i => `${i}번, `,
+  },
+  en: {
+    rest: ["Great job before! I'm making new quizzes.\nGo and say hi to other friends!", "Let's take a little break~\nYou can take a nap at home, too!"],
+    ask: "Do you want to play a quiz?", yes: "Yes, please!", no: "Maybe later!", bye: "Okay! Come back anytime!",
+    quitSum: v => `Okay, let's stop here. Good job!\nYou earned ${v.toLocaleString("en-US")} won.`, quit0: "That's okay!\nCome back anytime.",
+    all: "Wow, you got them all! Amazing!", some: "Good job! I love how you kept thinking.", none: "That was tricky, right?\nTrying to the end is the coolest thing!",
+    sum: v => `\nYou earned ${v.toLocaleString("en-US")} won in total!`, again: "\nLet's try again next time!",
+    head: n => `${n.name}'s English Quiz`, count: k => `Question ${k + 1} of ${CONFIG.roundSize}`, read: () => ui("🔊 Read (R)", "🔊 Read"), stop: () => ui("Stop (X)", "Stop"),
+    quitQ: "Do you want to stop?", quitYes: "Yes, stop", quitNo: "No, keep going", next: () => ui("Next (Space)", "Next ▶"),
+    good: v => `Correct! You earned ${v.toLocaleString("en-US")} won!`, oops: "Oops, so close!", retry: "That's okay. Try one more time!", reveal: "The answer is this one!", later: " You can do it next time!", num: i => `Number ${i}, `,
+  },
+};
+const lang = n => TALK[n && n.sub === "english" ? "en" : "ko"];
+const askQuit = async (L = TALK.ko) => await ask("", L.quitQ, [L.quitYes, L.quitNo]) === 0;
+// 번 용돈을 돌려준다. 그만두면 quit이 참
+async function quizOne(n, k, asked) {
+  const lv = quizLevel(), q = nextQuiz(n.sub, lv, asked), st = S.stat[n.sub] = S.stat[n.sub] || { ok: 0, all: 0 }, order = shuffle(q.a.map((_, i) => i));
+  const box = $("#quiz"); box.classList.remove("hide");
+  box.innerHTML = `<div class="top"><div class="n"></div></div><div class="q"></div><div class="a"></div><div class="fb"></div>`;
+  box.querySelector(".top").prepend(face(n.look)); const L = lang(n); box.querySelector(".n").textContent = `${L.head(n)}\n`; const sp = document.createElement("div"); sp.style.color = "#fff"; sp.textContent = `${L.count(k)}  ${"★".repeat(lv + 1)}${"☆".repeat(2 - lv)}`; box.querySelector(".n").append(sp);
+  const rd = document.createElement("button"); rd.textContent = L.read(); rd.tabIndex = -1; rd.onmousedown = e => e.preventDefault(); rd.onclick = () => Sound.speak(curQ, curEn);
+  const qb = document.createElement("button"), bs = document.createElement("div"); qb.textContent = L.stop(); qb.tabIndex = -1; qb.onmousedown = rd.onmousedown; qb.onclick = () => { if (nav && nav.num !== undefined && nav.cancel) nav.cancel(); };
+  bs.className = "btns"; bs.append(rd, qb); box.querySelector(".top").append(bs);
+  box.querySelector(".q").textContent = q.q; const fb = box.querySelector(".fb");
+  curQ = (q.voice || q.q) + ". " + order.map((o, i) => L.num(i + 1) + q.a[o]).join(". "); curEn = n.sub === "english";
+  const btns = order.map((o, i) => { const b = document.createElement("button"), t = document.createElement("i"); t.textContent = i + 1; b.append(t, q.a[o]); box.querySelector(".a").append(b); return b; });
+  st.all++;
+  for (let tr = 0; tr < 2; tr++) {
+    let c;
+    for (;;) {
+      c = await new Promise(r => { setNav(btns, 2, () => r(-1)); nav.num = true; btns.forEach((b, i) => b.onclick = () => { if (!b.disabled) r(i); }); });
+      nav = null; Sound.hush();
+      if (c >= 0) break;
+      if (await askQuit(L)) { if (tr === 0) st.all--; curQ = null; return { won: 0, quit: true }; } // 아직 안 푼 문제는 기록에서 뺀다
+    }
+    const good = order[c] === 0; btns.forEach(b => b.classList.remove("on"));
+    if (good) {
+      btns.forEach(b => b.disabled = true); btns[c].classList.add("ok"); Sound.fx("good");
+      let won_ = CONFIG.reward[lv];
+      if (tr === 0) { S.combo++; st.ok++; q.done(); won_ += Math.min(5, S.combo - 1) * CONFIG.comboBonus; } else won_ = Math.round(won_ / 20) * 10;
+      S.coin += won_; S.exp++; setTimeout(() => Sound.fx("coin"), 380);
+      feedback(fb, L.good(won_), q.ex); hud(); const quit = await pressNext(k, L); curQ = null; await levelUp(); return { won: won_, quit };
+    }
+    Sound.fx("bad"); btns[c].classList.add("no"); btns[c].disabled = true; S.combo = 0; hud();
+    if (tr === 0 && q.a.length > 2) feedback(fb, L.oops, L.retry);
+    else { btns.forEach((b, i) => { b.disabled = true; if (order[i] === 0) b.classList.add("ok"); }); feedback(fb, L.reveal, q.ex + L.later); break; }
+  }
+  const quit = await pressNext(k, L); curQ = null; return { won: 0, quit };
+}
+function feedback(el, b, t) { el.innerHTML = "<b></b><br><span></span>"; el.children[0].textContent = b; el.lastChild.textContent = t; }
+async function pressNext(k, L) { // 해설을 읽기 전에 넘어가지 않도록 잠깐 기다린다
+  await wait(450); const b = document.createElement("button"); b.textContent = L.next(); b.style.marginTop = ".6rem"; $("#quiz .fb").append(document.createElement("br"), b);
+  for (;;) { // 마지막 문제 뒤에는 그만둘지 묻지 않고 마친다
+    const go = await new Promise(r => { b.onclick = () => r(true); setNav([b], 1, () => r(k >= CONFIG.roundSize - 1)); nav.num = false; }); nav = null; Sound.hush();
+    if (go) return false;
+    if (await askQuit(L)) return true;
+  }
+}
+async function levelUp() {
+  while (S.exp >= need()) {
+    S.exp -= need(); S.lv++; const g = S.lv * 100; S.coin += g; Sound.fx("level"); hud(); $("#quiz").classList.add("hide");
+    await say("", `★ 레벨 업! ★\n${ME.nick}는 Lv.${S.lv} ${josa(TITLES[Math.min(S.lv, TITLES.length) - 1], "이/가")} 되었다!\n축하 용돈 ${won(g)}을 받았다!`, ...(S.lv === CONFIG.midLevels[0] || S.lv === CONFIG.highLevels[0] ? ["이제부터 조금 더 어려운 문제도 나올 거야.\n그만큼 용돈도 더 많이 받을 수 있어!"] : [])); $("#quiz").classList.remove("hide");
+  }
+}
+async function talk(n) {
+  const L = lang(n); n.dir = (P.dir + 2) % 4;
+  try {
+    const hi = n.hi.replace("{call}", ME.call).replace("{name}", ME.name);
+    if (n.id === "baker" && S.veg.length) { // 텃밭 채소를 사 준다
+      const r = await ask(n.name, `${hi}\n어? 싱싱한 채소를 가져왔구나!`, ["퀴즈 풀래요!", "채소 팔래요!", "다음에 할래요"]);
+      if (r === 1) return await sellVeg(n);
+      if (r !== 0) return await say(n.name, L.bye);
+      if (n.rest > tNow) return await say(n.name, pick(L.rest));
+    } else if (n.id === "fisher") { // 낚시꾼 삼촌: 낚시 또는 수수께끼
+      const r = await ask(n.name, hi, ["낚시할래요!", "수수께끼 풀래요!", "다음에 할래요"]);
+      if (r === 0) return await fishing(n);
+      if (r !== 1) return await say(n.name, "그래, 또 놀러 와!");
+      if (n.rest > tNow) return await say(n.name, pick(L.rest));
+    } else {
+      if (n.rest > tNow) return await say(n.name, pick(L.rest));
+      if (await ask(n.name, hi + "\n" + L.ask, [L.yes, L.no]) !== 0) return await say(n.name, L.bye);
+    }
+    const asked = new Set(); let sum = 0, right = 0;
+    for (let k = 0; k < CONFIG.roundSize; k++) { const r = await quizOne(n, k, asked); sum += r.won; if (r.won) right++; save();
+      if (r.quit) { $("#quiz").classList.add("hide"); return await say(n.name, sum ? L.quitSum(sum) : L.quit0); }
+    }
+    $("#quiz").classList.add("hide"); n.rest = tNow + CONFIG.restSeconds;
+    await say(n.name, (right === CONFIG.roundSize ? L.all : right ? L.some : L.none) + (sum ? L.sum(sum) : L.again));
+  } finally { n.dir = n.face; }
+}
+
+// ───────── 가게 · 메뉴 ─────────
+function face(look) { const [c, g] = mk(18, 18); g.drawImage(charSprite(look, 0, 0), 1, -4); return c; }
+function itemIcon(it) { if (it.icon) { const [c, g] = mk(20, 20); g.drawImage(iconSprite(it.icon, 20), 0, 0); return c; } const [c, g] = mk(20, 20); g.drawImage(charSprite({ ...LOOKS[S.look], hat: { sprite: it.sprite, color: it.color || "#e0483e" } }, 0, 0), 2, 0); return c; }
+function grid(title, right, cards, cols, start = 0, foot = ui("X 키를 누르면 닫혀요", "아이템을 톡 눌러 봐요")) {
+  return new Promise(res => {
+    if (portrait()) cols = Math.min(cols, 3);
+    const p = $("#panel"); p.classList.remove("hide"); p.innerHTML = `<h2><div></div><span></span></h2><div class="grid"></div><div class="foot"></div>`;
+    p.querySelector("h2 div").textContent = title; p.querySelector("h2 span").textContent = right;
+    const g = p.querySelector(".grid"), f = p.querySelector(".foot"); g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+    const done = i => { nav = null; Sound.fx(i < 0 ? "back" : "ok"); res(i); };
+    const btns = cards.map((c, i) => { const b = document.createElement("button"); b.className = "card " + (c.cls || ""); if (c.icon) b.append(c.icon); b.append(c.name); if (c.sub) { const s = document.createElement("small"); s.textContent = c.sub; b.append(s); } b.onclick = () => done(i); g.append(b); return b; });
+    const x = document.createElement("button"); x.className = "card"; x.textContent = "나가기"; x.onclick = () => done(-1); g.append(x); btns.push(x);
+    setNav(btns, cols, () => done(-1), 0); nav.onfocus = i => f.textContent = (cards[i] && cards[i].desc) || foot; focus(Math.min(start, btns.length - 1));
+  });
+}
+async function shop(k) {
+  const list = ITEMS[k.shop], who = k.name, h = HOUSES.find(h => h.id === k.room); let i = 0;
+  k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
+  for (;;) {
+    i = await grid(h.name, "💰 " + won(S.coin), list.map(it => ({ icon: itemIcon(it), name: it.name, sub: S.own.includes(it.id) ? "가지고 있어요" : won(it.price), cls: S.own.includes(it.id) ? "have" : S.coin < it.price ? "poor" : "", desc: it.desc })), 6, i);
+    if (i < 0) break;
+    const it = list[i];
+    if (S.own.includes(it.id)) { await say(who, `${josa(it.name, "은/는")} 벌써 ${ME.nick} 거란다!`); continue; }
+    if (S.coin < it.price) { Sound.fx("bad"); await say(who, `${josa(it.name, "을/를")} 사려면 ${won(it.price - S.coin)}이 더 필요해.\n퀴즈를 풀고 다시 오렴! 기다리고 있을게.`); continue; }
+    if (await ask(who, `${it.name}, ${won(it.price)}이야.\n${ME.call}, 이걸로 할래?`, ["살래요!", "더 볼래요"]) !== 0) continue;
+    S.coin -= it.price; S.own.push(it.id); Sound.fx("buy"); hud();
+    let m = "집에 가서 메뉴의 가방을 열면\n방에 예쁘게 놓을 수 있어!";
+    if (k.shop === "pet") { S.pet = it.id; Object.assign(pet, { px: P.px, py: P.py }); m = "이제부터 졸졸 따라다닐 거야. 잘 부탁해!"; }
+    if (k.shop === "hat") { if (it.shoes) { S.shoes = true; m = "발이 번개처럼 빨라졌어! 슈웅~"; } else { S.hat = it.id; m = "바로 써 봤어. 정말 잘 어울린다!"; } }
+    save(); await say(who, `${josa(it.name, "을/를")} 손에 넣었다!\n${m}`); await checkAll();
+  }
+}
+async function checkAll() {
+  if (S.done || S.own.length < ALL.length) return; S.done = true; Sound.fx("level");
+  await say("촌장님", `${ME.call}! 마을의 보물을 전부 모았구나!`, `이제 ${ME.nick}는 우리 마을의 전설이란다.\n열심히 생각하고, 차곡차곡 모은 결과야. 정말 축하한다!`, "★ 도감 완성! ★\n퀴즈는 언제든지 계속 풀 수 있어!");
+}
+async function menu() {
+  let i = 0;
+  for (;;) {
+    const M = [["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "📊", "퀴즈 기록", "어떤 퀴즈를 잘 풀었을까?"],
+      ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
+    if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
+    i = await grid("메뉴", "💰 " + won(S.coin), M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
+    if (i < 0) return;
+    const id = M[i][0];
+    if (id === "bag" && await bag()) return;
+    if (id === "book") await grid("도감", `${S.own.length} / ${ALL.length}`, ALL.map(it => { const o = S.own.includes(it.id); return { icon: itemIcon(it), name: o ? it.name : "? ? ?", cls: o ? "" : "unknown", desc: o ? it.desc : "아직 만나지 못했어요." }; }), 7);
+    if (id === "fish") await grid("물고기 도감", `${FISH.filter(f => S.fish[f.id]).length} / ${FISH.length}`, FISH.map(f => { const n = S.fish[f.id] || 0; return { icon: itemIcon({ icon: f.icon }), name: n ? f.name : "? ? ?", sub: n ? `${n}번 낚음` : "", cls: n ? "" : "unknown", desc: n ? f.say : "연못에서 낚시를 해 봐요!" }; }), 5);
+    if (id === "crop") await cropBookPanel();
+    if (id === "online") { await onlineMenu(); return; }
+    if (id === "stat") await grid("퀴즈 기록", "한 번에 맞힌 문제 / 푼 문제", NPCS.map(n => { const s = S.stat[n.sub] || { ok: 0, all: 0 }; return { icon: face(n.look), name: SUBNAME[n.sub], sub: s.all ? `${s.ok} / ${s.all}` : "아직", desc: s.all ? `${n.name}의 문제를 ${Math.round(s.ok / s.all * 100)}% 한 번에 맞혔어요.` : `${josa(n.name, "을/를")} 만나러 가 볼까?` }; }), 5);
+    if (id === "music") { S.music = !S.music; Sound.set({ music: S.music }); }
+    if (id === "title") { save(); setTimeout(title, 0); return; }
+    if (id === "name") {
+      const p = $("#panel"); p.innerHTML = `<h2><div>이름 바꾸기</div></h2><div class="naming"></div>`;
+      const v = await askName(p.querySelector(".naming"), ME.name, true); if (v) { S.name = v; showNames(); toast(`이제부터 내 이름은 ${v}!`); }
+    }
+    if (id === "full") try { await (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()); } catch (e) { }
+    save();
+  }
+}
+
+// ───────── 연못 낚시 ─────────
+// w: 잘 잡히는 정도, ms: 찌가 물속에 들어간 뒤 당길 수 있는 시간(짧을수록 어려워요), coin: 받는 용돈
+const FISH = [
+  { id: "crucian", name: "붕어", icon: "🐟", w: 30, ms: 1100, coin: 20, say: "반짝반짝 은빛 붕어!" },
+  { id: "shrimp", name: "새우", icon: "🦐", w: 18, ms: 1000, coin: 15, say: "톡톡 튀는 새우!" },
+  { id: "tropical", name: "열대어", icon: "🐠", w: 14, ms: 900, coin: 30, say: "알록달록 예쁜 열대어!" },
+  { id: "frog", name: "개구리", icon: "🐸", w: 10, ms: 1000, coin: 10, say: "개굴개굴! 깜짝 놀라 폴짝 뛰어갔어요." },
+  { id: "crab", name: "꽃게", icon: "🦀", w: 9, ms: 850, coin: 40, say: "집게발 조심! 꽃게예요." },
+  { id: "boot", name: "낡은 장화", icon: "👢", w: 8, ms: 1200, coin: 0, say: "앗, 이건 물고기가 아니잖아요! 하하." },
+  { id: "puffer", name: "복어", icon: "🐡", w: 6, ms: 750, coin: 60, say: "볼이 빵빵한 복어!" },
+  { id: "turtle", name: "거북이", icon: "🐢", w: 3, ms: 700, coin: 80, say: "느릿느릿 거북이! 인사하고 놓아줬어요." },
+  { id: "octopus", name: "문어", icon: "🐙", w: 3, ms: 650, coin: 100, say: "연못에 문어가?! 정말 신기해요!" },
+  { id: "gold", name: "황금 붕어", icon: "🌟🐟", w: 1.5, ms: 550, coin: 300, say: "번쩍번쩍! 전설의 황금 붕어예요!" },
+];
+const FISH_TRIES = 5, FISH_REST = 60; // 한 번에 던질 수 있는 횟수, 다시 낚시할 수 있을 때까지 쉬는 시간(초)
+function pickFish() { let r = Math.random() * FISH.reduce((a, f) => a + f.w, 0); return FISH.find(f => (r -= f.w) < 0) || FISH[0]; }
+async function fishing(n) {
+  if (n.fishRest > tNow) return say(n.name, "물고기들이 깜짝 놀라 숨었나 봐.\n조금 있다가 다시 해 보자!");
+  await say(n.name, "찌가 물속으로 쏙 들어가면\n그때 바로 '당기기!'를 누르는 거야!", "너무 빨리 당기면 물고기가 도망가니까\n잘 보고 있어야 해!");
+  const box = $("#fish"); box.classList.remove("hide");
+  box.innerHTML = `<h2><div>🎣 연못 낚시</div><span></span></h2><canvas width="160" height="64"></canvas><div class="msg"></div><div class="row"></div>`;
+  const c = box.querySelector("canvas"), g = c.getContext("2d"), msg = box.querySelector(".msg"), row = box.querySelector(".row");
+  g.imageSmoothingEnabled = false;
+  const F = { st: "idle", t: 0, x: 110, y: 36, fish: null, alive: true };
+  const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  const paintPond = () => {
+    const now = performance.now() / 1000, dt = now - F.t;
+    R(0, 0, 160, 64, "#57b5e8"); R(0, 40, 160, 24, "#4aa6dc");
+    for (let i = 0; i < 14; i++) R((i * 37 + now * 8 * (i % 2 ? 1 : -1)) % 176 - 8, 6 + (i * 13) % 54, 6, 1, "#a8e0fa");
+    R(0, 0, 22, 64, "#8ed36b"); R(22, 0, 2, 64, "#d8b877"); for (let y = 4; y < 64; y += 9) R(4 + (y % 3) * 4, y, 1, 3, "#6fb552");
+    for (const [x, y] of [[132, 52], [40, 56], [148, 14]]) { R(x - 6, y - 2, 12, 4, "#4f9a44"); R(x - 4, y - 3, 8, 6, "#5fbf57"); R(x, y - 3, 1, 3, "#4f9a44"); }
+    for (const x of [26, 29, 33]) { R(x, 40, 1, 24, "#4f9a44"); R(x - 1, 38 + (x % 3), 3, 5, "#8a5c38"); }
+    R(0, 0, 3, 3, "#7a4a34"); for (let i = 0; i < 24; i++) R(2 + i, 2 + i * .25, 1, 1, "#7a4a34"); // 낚싯대
+    const tip = [26, 8];
+    if (F.st === "idle") { R(tip[0], tip[1], 1, 16, "#ffffffaa"); return; }
+    let by = F.y + Math.round(Math.sin(now * 3) * .6);
+    if (F.st === "wait") {
+      const sx = F.x - 30 + Math.min(1, dt / 2.5) * 24; g.globalAlpha = .25; R(sx - 6, F.y + 6, 12, 3, "#1d3a5a"); R(sx - 4, F.y + 5, 8, 5, "#1d3a5a"); g.globalAlpha = 1;
+      if (Math.sin(now * 9 + F.x) > .96) by += 1; // 톡톡 건드리는 척
+    }
+    if (F.st === "bite") { by += 3; const r = 3 + ((now * 20) % 8); g.strokeStyle = "#fff"; g.beginPath(); g.ellipse(F.x + 1.5, F.y + 4, r, r / 2.5, 0, 0, 7); g.stroke(); }
+    g.strokeStyle = "#ffffffaa"; g.beginPath(); g.moveTo(tip[0], tip[1]); g.quadraticCurveTo((tip[0] + F.x) / 2, F.y - 4, F.x + 1.5, by); g.stroke();
+    if (F.st !== "catch") { R(F.x, by, 3, 3, "#e0483e"); R(F.x, by + 3, 3, 2, "#fff"); R(F.x + 1, by - 2, 1, 2, "#3a2430"); }
+    if (F.st === "bite") { R(F.x + 6, F.y - 14, 3, 8, "#ffd84a"); R(F.x + 6, F.y - 4, 3, 3, "#ffd84a"); }
+    if (F.st === "catch" && F.fish) { const k = Math.min(1, dt / .7), fy = F.y - 4 - Math.sin(k * Math.PI) * 22 - k * 6; g.drawImage(iconSprite(F.fish.icon, 24), Math.round(F.x - 10), Math.round(fy)); for (let i = 0; i < 6; i++) R(F.x + Math.cos(i) * (6 + dt * 30), F.y + 4 - Math.abs(Math.sin(i * 2)) * dt * 26 + dt * dt * 40, 2, 2, "#d8f3ff"); }
+  };
+  const loop = () => { if (!F.alive) return; paintPond(); requestAnimationFrame(loop); }; loop();
+  const buttons = labels => new Promise(res => {
+    const btns = labels.map((l, i) => { const b = document.createElement("button"); b.textContent = l; b.onclick = () => { nav = null; res(i); }; return b; });
+    row.replaceChildren(...btns); setNav(btns, labels.length, () => { nav = null; res(labels.length - 1); });
+  });
+  const set = (st, text) => { F.st = st; F.t = performance.now() / 1000; if (text !== undefined) msg.textContent = text; };
+  let got = 0, sum = 0, cast = 0;
+  try {
+    for (; cast < FISH_TRIES; cast++) {
+      box.querySelector("h2 span").textContent = `${cast + 1} / ${FISH_TRIES}`;
+      if (await buttons(["🎣 던지기", "그만하기"]) !== 0) break;
+      Sound.fx("move"); F.x = ri(70, 140); F.y = ri(24, 44); F.fish = pickFish();
+      set("wait", "두근두근… 찌를 잘 보세요!");
+      const pull = buttons(["❗ 당기기!", "그만하기"]);
+      let r = await Promise.race([pull, wait(1300 + Math.random() * 2700).then(() => "bite")]);
+      if (r === 1) break;
+      if (r === 0) { Sound.fx("bad"); set("idle", "앗, 너무 빨리 당겼어요!\n물고기가 놀라서 도망갔어요."); continue; }
+      set("bite", "❗ 지금이에요! 당기기!"); Sound.fx("blip");
+      r = await Promise.race([pull, wait(F.fish.ms).then(() => "late")]);
+      if (r === 1) break;
+      if (r === "late") { Sound.fx("bad"); set("idle", "아쉬워요! 물고기가 미끼만 먹고 갔어요.\n다음엔 조금 더 빨리 당겨 봐요."); continue; }
+      const f = F.fish, first = !S.fish[f.id];
+      S.fish[f.id] = (S.fish[f.id] || 0) + 1; S.coin += f.coin; sum += f.coin; got++; hud(); save();
+      Sound.fx("good"); if (f.coin) setTimeout(() => Sound.fx("coin"), 380);
+      set("catch", `${josa(f.name, "을/를")} 낚았어요! ${f.say}` + (f.coin ? `\n용돈 ${won(f.coin)}을 받았어요!` : "") + (first ? "  🆕 물고기 도감에 올렸어요!" : ""));
+      await wait(500);
+    }
+  } finally { F.alive = false; box.classList.add("hide"); }
+  if (!cast) return say(n.name, "그래, 낚시하고 싶을 때 언제든 와!");
+  n.fishRest = tNow + FISH_REST;
+  await say(n.name, got ? `오늘 ${got}번이나 낚았네! 대단한걸?\n${sum ? `번 용돈은 모두 ${won(sum)}이야.` : "다음엔 진짜 물고기를 낚아 보자!"}` : "오늘은 물고기들이 숨바꼭질을 하나 봐.\n다음에 또 하자!");
+  await checkFish();
+}
+async function checkFish() { // 물고기를 모두 낚으면 축하
+  if (S.fishDone || FISH.some(f => !S.fish[f.id])) return; S.fishDone = true; Sound.fx("level");
+  await say("낚시꾼 삼촌", `${ME.call}! 연못 친구들을 전부 만났구나!\n이제 진짜 낚시왕이야!`);
+}
+async function bag() {
+  let i = 0;
+  for (;;) {
+    const list = ALL.filter(it => S.own.includes(it.id)), placed = Object.values(S.placed);
+    if (!list.length) { await say("가방", "아직 텅 비어 있어.\n퀴즈로 용돈을 모아서 가게에 가 보자!"); return false; }
+    const on = it => it.id === S.hat || it.id === S.pet || (it.shoes && S.shoes);
+    i = await grid("가방", `${list.length}개`, list.map(it => ({ icon: itemIcon(it), name: it.name, desc: it.desc, cls: on(it) || placed.includes(it.id) ? "have" : "", sub: on(it) ? (it.type === "pet" ? "함께 걷는 중" : "사용 중") : placed.includes(it.id) ? "방에 있음" : it.type === "toy" ? "놓기" : "사용하기" })), 6, i);
+    if (i < 0) return false;
+    const it = list[i];
+    if (it.type === "pet") { S.pet = S.pet === it.id ? null : it.id; Object.assign(pet, { px: P.px, py: P.py }); }
+    else if (it.shoes) S.shoes = !S.shoes;
+    else if (it.type === "hat") S.hat = S.hat === it.id ? null : it.id;
+    else if (P.map !== "home") await say("가방", `${josa(it.name, "은/는")} ${ME.nick}네 집 안에서 놓을 수 있어.`);
+    else {
+      const x = P.x + DX[P.dir], y = P.y + DY[P.dir];
+      if (placed.includes(it.id)) { for (const k in S.placed) if (S.placed[k] === it.id) delete S.placed[k]; }
+      else if (blocked(x, y) || (x === room().door[0] && y >= room().door[1] - 1)) await say("가방", "바로 앞에는 놓을 수 없어.\n빈 바닥을 바라보고 다시 열어 보자!");
+      else { S.placed[x + "," + y] = it.id; P.px = P.x; P.py = P.y; Sound.fx("buy"); toast(`${josa(it.name, "을/를")} 놓았다!`); return true; }
+    }
+    save();
+  }
+}
+
+// ───────── 시작 화면 ─────────
+async function title() {
+  P.map = "title"; resize(); ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.add("hide"));
+  const el = $("#title"); el.classList.remove("hide");
+  el.innerHTML = `<h1><em></em><br>퀴즈마을</h1><div class="win box"><p class="hide"></p><div class="opts col"></div></div><div class="tip"></div>`; setTouch(touch);
+  el.querySelector("em").textContent = CONFIG.nick + "의"; document.title = CONFIG.nick + "의 퀴즈마을";
+  const p = el.querySelector("p"), box = el.querySelector(".opts"), saved = load();
+  for (;;) {
+    p.classList.add("hide"); box.className = "opts col";
+    const r = await choose(box, saved ? ["이어하기", "새로 시작하기"] : ["시작하기"], 1, null);
+    if (saved && r === 0) { S = saved; break; }
+    p.classList.remove("hide"); box.className = "opts";
+    if (saved) { p.textContent = "지금까지 모은 것이 모두 사라져요. 정말 새로 시작할까요?"; if (await choose(box, ["아니요, 돌아갈래요", "네, 새로 시작해요"], 2, 0) === 0) continue; }
+    let look, name = null;
+    while (name === null) { // 뒤로가기를 누르면 한 단계 앞으로 돌아간다
+      p.textContent = "누구로 놀아 볼까?"; box.className = "opts";
+      look = await choose(box, LOOKS.map(l => { const [c, g] = mk(16, 20); g.drawImage(charSprite(l, 0, 0), 0, -HEADROOM); return [c]; }), 4, -1);
+      if (look < 0) break;
+      p.textContent = "이름을 지어 주세요"; box.className = "opts naming"; el.classList.add("typing");
+      name = await askName(box, "", true, false); box.className = "opts"; el.classList.remove("typing");
+    }
+    if (look < 0) continue;
+    S = { ...fresh(), name, look }; break;
+  }
+  el.classList.add("hide"); showNames(); const first = S.own.length === 0 && S.exp === 0 && S.lv === 1 && !S.gift && !Object.keys(S.stat).length;
+  Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]); const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
+  if (S.room && Net.ready && Net.room !== S.room) joinRoom(S.room); updateEmoteBtn(); // 지난번 방에 다시 들어간다
+  sparks = []; for (let i = 0; i < 6; i++) addSpark();
+  ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.remove("hide")); hud(); save();
+  if (first) run(() => say("촌장님", `${ME.call}, 퀴즈마을에 온 걸 환영한다!`, "문 위에 ? 가 떠 있는 집에 들어가 보렴.\n안에 있는 친구에게 " + ui("Space 키를", "노란 말하기 버튼을") + " 누르면 퀴즈를 낼 거야.", "퀴즈를 맞히면 용돈이 생긴단다!\n장난감, 모자, 귀여운 펫까지 살 수 있지.", `참, ${ME.nick}네 집 돼지저금통도 매일 열어 보렴.\n그럼 즐거운 모험이 되길!`));
+}
+requestAnimationFrame(frame);
+title();

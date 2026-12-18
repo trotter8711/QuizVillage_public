@@ -1,0 +1,307 @@
+"use strict";
+// ───────────────────────────────────────────────
+//  집 안 그림 모음
+//  좌표는 칸 단위(1칸 = 16점). 맨 위 두 줄(y 0~1)은 벽, 문은 맨 아래 줄 가운데.
+//  가구(things):
+//    x, y, w, h : 차지하는 칸 (그 칸은 지나갈 수 없어요)
+//    top        : 칸 위로 솟은 높이(점). 벽에 붙은 큰 가구에 써요
+//    name, say  : 있으면 다가가서 살펴볼 수 있어요 (say는 여러 줄 중 하나가 나와요)
+//    via        : 계산대 너머에 있는 주민 id. 계산대 앞에서 말을 걸 수 있어요
+// ───────────────────────────────────────────────
+
+function pen(g) {
+  const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, o = "#4a2f2a";
+  return {
+    g, R, o,
+    box: (x, y, w, h, c) => { R(x, y, w, h, o); R(x + 1, y + 1, w - 2, h - 2, c); },
+    ico: (e, x, y, s = 16) => g.drawImage(iconSprite(e, s), Math.round(x), Math.round(y)),
+    oval: (cx, cy, rx, ry, c) => { g.fillStyle = c; for (let y = -ry; y <= ry; y++) { const w = Math.round(rx * Math.sqrt(1 - (y / (ry + .5)) ** 2)); g.fillRect(cx - w, cy + y, w * 2, 1); } },
+  };
+}
+let rs = 11; const rr = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+const BOOKS = ["#e0483e", "#3f7fe0", "#4fa35a", "#ffd84a", "#8a6fc0", "#f08fa8", "#e8853c", "#5fc4d8"];
+
+// 벽과 바닥
+function shell(p, w, h, th) {
+  const { R } = p, W = w * T, H = h * T, d = th.deco;
+  R(0, 0, W, 26, th.wall);
+  if (d === "stripe") for (let x = 0; x < W; x += 16) R(x + 7, 0, 2, 26, th.wall2);
+  if (d === "panel") { R(0, 14, W, 12, th.wall2); R(0, 14, W, 1, shade(th.wall2, -.25)); for (let x = 12; x < W; x += 24) R(x, 16, 1, 9, shade(th.wall2, -.2)); }
+  if (d === "dots") for (let y = 4, k = 0; y < 24; y += 8) for (let x = (y % 16 ? 4 : 12); x < W; x += 16) R(x, y, 3, 3, th.wall2[k++ % th.wall2.length]);
+  if (d === "logs") for (let y = 0; y < 26; y += 6) { R(0, y + 5, W, 1, th.wall2); for (let x = (y * 7) % 40; x < W; x += 40) R(x, y + 2, 2, 2, th.wall2); }
+  if (d === "planks") for (let x = 0; x < W; x += 12) { R(x, 0, 1, 26, th.wall2); R(x + 5, (x * 3) % 20, 2, 1, th.wall2); }
+  if (d === "stone") for (let y = 0; y < 26; y += 8) { R(0, y + 7, W, 1, th.wall2); for (let x = (y % 16 ? 0 : 10); x < W; x += 20) R(x, y, 1, 8, th.wall2); }
+  if (d === "stars") for (let i = 0; i < W / 4; i++) R(Math.floor(rr() * W), Math.floor(rr() * 25), 1, 1, rr() < .3 ? "#ffd84a" : "#fff");
+  if (d === "paws") for (let y = 3, k = 0; y < 22; y += 11, k++) for (let x = k % 2 ? 4 : 16; x < W; x += 24) { R(x, y + 3, 4, 3, th.wall2); R(x - 1, y, 1, 2, th.wall2); R(x + 1, y - 1, 2, 2, th.wall2); R(x + 4, y, 1, 2, th.wall2); }
+  R(0, 26, W, 6, th.trim); R(0, 26, W, 1, shade(th.trim, .25)); R(0, 31, W, 1, shade(th.trim, -.35));
+  for (let y = 32; y < H; y += 8) for (let x = 0; x < W; x += 8) {
+    if (th.floor === "wood") { R(x, y, 8, 8, th.f1); R(x, y + 7, 8, 1, th.f2); if ((x + (y % 16 ? 16 : 40)) % 48 === 0) R(x, y, 1, 8, th.f2); }
+    if (th.floor === "check") R(x, y, 8, 8, ((x + y) / 8) % 2 ? th.f1 : th.f2);
+    if (th.floor === "stone") { R(x, y, 8, 8, th.f1); if (x % 16 === 0) R(x, y, 1, 8, th.f2); if ((y - 32) % 16 === 0) R(x, y, 8, 1, th.f2); if (rr() < .25) R(x + 3, y + 4, 1, 1, th.f2); }
+  }
+  R(0, 32, W, 2, "#00000018");
+  const dx = (w - 1) / 2 * T; // 문 앞 발판
+  R(dx, H - 14, 16, 12, "#8a5c38"); R(dx + 1, H - 13, 14, 10, th.mat || "#c98a55"); for (let i = dx + 3; i < dx + 14; i += 3) R(i, H - 13, 1, 10, shade(th.mat || "#c98a55", -.18));
+}
+
+// ── 작은 그림 도구 ──
+function win(p, x, y, w, h, night) {
+  p.box(x, y, w, h, night ? "#1d2a5a" : "#8fd4f2");
+  if (night) { p.R(x + 3, y + 3, 1, 1, "#fff"); p.R(x + w - 5, y + 5, 1, 1, "#ffd84a"); p.R(x + 6, y + h - 6, 1, 1, "#fff"); }
+  else { p.R(x + 1, y + 1, w - 2, 3, "#cdeffc"); p.R(x + 1, y + h - 6, w - 2, 5, "#8ed36b"); }
+  p.R(x + (w >> 1) - 1, y + 1, 2, h - 2, "#fff"); p.R(x + 1, y + (h >> 1), w - 2, 1, "#fff");
+}
+function curtains(p, x, y, w, h, c) { p.R(x - 4, y - 1, 7, h + 2, c); p.R(x + w - 3, y - 1, 7, h + 2, c); p.R(x - 6, y - 3, w + 12, 2, "#b4713f"); for (let i = 0; i < h; i += 4) { p.R(x - 2, y + i, 1, 2, shade(c, -.2)); p.R(x + w, y + i, 1, 2, shade(c, -.2)); } }
+function framed(p, x, y, e, s = 12, bg = "#fff6dc") { p.box(x, y, s + 4, s + 4, "#b4713f"); p.R(x + 2, y + 2, s, s, bg); p.ico(e, x + 2, y + 2, s); }
+function shadow(p, X, Y, w) { p.R(X + 2, Y + 13, w * T - 4, 3, "#00000022"); }
+// 벽에 붙은 선반. rows: 줄마다 올려 둘 이모지 (빈 줄이면 책을 꽂는다)
+function shelf(p, X, Y, w, top, rows, wood = "#8a5a3a") {
+  const W = w * T, y0 = Y - top, Hh = top + 15, rh = Math.floor((Hh - 4) / rows.length);
+  shadow(p, X, Y, w); p.box(X, y0, W, Hh, wood); p.R(X + 2, y0 + 2, W - 4, Hh - 4, shade(wood, -.35));
+  rows.forEach((row, i) => {
+    const by = y0 + 2 + (i + 1) * rh - 2;
+    if (!row.length) for (let x = X + 3; x < X + W - 5;) { const bw = 2 + Math.floor(rr() * 2), bh = rh - 4 - Math.floor(rr() * 3), c = BOOKS[Math.floor(rr() * BOOKS.length)]; p.R(x, by - bh, bw, bh, c); p.R(x, by - bh + 2, bw, 1, shade(c, .4)); x += bw + 1; }
+    else row.forEach((e, k) => { const sw = (W - 4) / row.length; p.ico(e, X + 2 + k * sw + (sw - 12) / 2, by - 12, 12); });
+    p.R(X + 1, by, W - 2, 2, shade(wood, .2));
+  });
+}
+function counter(p, X, Y, w, items = [], top = "#e2b27a", front = "#a8683c") {
+  const W = w * T; shadow(p, X, Y, w); p.box(X, Y - 4, W, 18, front); p.R(X, Y - 7, W, 4, p.o); p.R(X + 1, Y - 6, W - 2, 2, top);
+  for (let x = X + 12; x < X + W - 4; x += 12) p.R(x, Y - 2, 1, 14, shade(front, -.25));
+  items.forEach((e, k) => p.ico(e, X + 6 + k * (W - 24) / Math.max(1, items.length - 1), Y - 19, 12));
+}
+function table(p, X, Y, w, items = [], c = "#c98a55") {
+  const W = w * T; shadow(p, X, Y, w); p.R(X + 3, Y + 2, 2, 11, p.o); p.R(X + W - 5, Y + 2, 2, 11, p.o);
+  p.box(X + 1, Y - 3, W - 2, 7, c); p.R(X + 2, Y - 2, W - 4, 2, shade(c, .25));
+  items.forEach((e, k) => p.ico(e, X + 3 + k * (W - 18) / Math.max(1, items.length - 1), Y - 15, 12));
+}
+function vitrine(p, X, Y, e) { shadow(p, X, Y, 1); p.box(X + 1, Y + 2, 14, 12, "#8a6a4a"); p.box(X + 1, Y - 14, 14, 17, "#d8eef6"); p.ico(e, X + 2, Y - 12, 12); p.R(X + 3, Y - 12, 1, 7, "#ffffffcc"); p.R(X + 5, Y - 12, 1, 3, "#ffffffcc"); }
+function tinted(e, s, col, line) { // 이모지 모양만 따서 한 가지 색으로 (화석 뼈 등)
+  const src = iconSprite(e, s), [c, g] = mk(s + 2, s + 2), [m, mg] = mk(s, s);
+  mg.drawImage(src, 0, 0); mg.globalCompositeOperation = "source-atop";
+  mg.fillStyle = line; mg.fillRect(0, 0, s, s); for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(m, dx, dy);
+  mg.fillStyle = col; mg.fillRect(0, 0, s, s); mg.fillStyle = shade(col, -.2); for (let x = 2; x < s; x += 4) mg.fillRect(x, 0, 1, s); g.drawImage(m, 1, 1);
+  return c;
+}
+const CHALK = { // 칠판 글씨 (3×5칸)
+  "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["##.", "..#", ".#.", "#..", "###"], "3": ["##.", "..#", ".#.", "..#", "##."],
+  "+": ["...", ".#.", "###", ".#.", "..."], "=": ["...", "###", "...", "###", "..."],
+  A: [".#.", "#.#", "###", "#.#", "#.#"], U: ["#.#", "#.#", "#.#", "#.#", "###"],
+  r: ["...", "#.#", "##.", "#..", "#.."], i: [".#.", "...", "##.", ".#.", "###"], s: ["...", ".##", "#..", "..#", "##."],
+  l: ["##.", ".#.", ".#.", ".#.", "###"], a: ["...", ".##", "#.#", "#.#", ".##"], B: ["##.", "#.#", "##.", "#.#", "##."], C: [".##", "#..", "#..", "#..", ".##"],
+};
+function chalk(p, s, x, y) { [...s].forEach((ch, k) => (CHALK[ch] || []).forEach((row, j) => [...row].forEach((c, i) => { if (c === "#") p.R(x + k * 8 + i * 2, y + j * 2, 2, 2, "#f4f6f0"); }))); }
+
+// 크리스마스 장식
+function xmasTree(p, X, Y) { // 2칸짜리 큰 트리
+  const cx = X + 16, G = ["#2f7a45", "#3f9a55", "#58b86a"];
+  p.R(X + 3, Y + 12, 26, 3, "#00000022"); p.box(cx - 4, Y + 2, 8, 11, "#8a5c38");
+  for (let k = 0; k < 3; k++) for (let j = 0; j < 14; j++) {
+    const y = Y - 36 + k * 12 + j, hw = Math.round(2 + k * 3 + j * (.62 + k * .08));
+    p.R(cx - hw - 1, y, hw * 2 + 2, 1, p.o); p.R(cx - hw, y, hw * 2, 1, G[k]); p.R(cx - hw, y, Math.max(1, hw >> 1), 1, shade(G[k], .2));
+  }
+  for (let j = 0; j < 36; j += 3) { const y = Y - 34 + j, hw = 1 + j * .45; p.R(Math.round(cx - hw + (j * 7) % (hw * 2 + 1)), y, 2, 1, "#fff6c0"); } // 반짝이는 전구
+  [[-5, -24, "#e0483e"], [5, -18, "#ffd84a"], [-8, -10, "#3f7fe0"], [7, -6, "#e0483e"], [-2, -14, "#f08fa8"], [0, -2, "#ffd84a"], [-11, 0, "#e0483e"], [11, 1, "#3f7fe0"]]
+    .forEach(([dx, dy, c]) => { p.R(cx + dx - 1, Y + dy - 1, 4, 4, p.o); p.R(cx + dx, Y + dy, 2, 2, c); p.R(cx + dx, Y + dy, 1, 1, "#fff"); });
+  p.ico("⭐", cx - 7, Y - 49, 14);
+}
+function garland(p, W) { // 벽 위쪽 전구 줄
+  const C = ["#e0483e", "#ffd84a", "#3f7fe0", "#4fc46a", "#f08fa8"];
+  for (let x = 0; x < W; x += 2) p.R(x, 2 + Math.round(Math.abs(Math.sin(x / 24 * Math.PI)) * 4), 2, 2, "#2f7a45");
+  for (let x = 12, k = 0; x < W; x += 24, k++) { const y = 2 + Math.round(Math.abs(Math.sin(x / 24 * Math.PI)) * 4); p.R(x - 1, y + 2, 3, 4, C[k % C.length]); p.R(x - 1, y + 2, 1, 1, "#fff"); }
+}
+function snowWin(p, x, y, w, h) { // 눈 오는 창문
+  p.box(x, y, w, h, "#9fc4e8"); p.R(x + 1, y + h - 5, w - 2, 4, "#fff"); p.R(x + 1, y + 1, w - 2, 2, "#c8def4");
+  for (let i = 0; i < 7; i++) p.R(x + 2 + (i * 7) % (w - 4), y + 3 + (i * 5) % (h - 9), 1, 1, "#fff");
+  p.R(x + (w >> 1) - 1, y + 1, 2, h - 2, "#fff"); p.R(x + 1, y + (h >> 1), w - 2, 1, "#fff");
+}
+function wreath(p, x, y) { p.oval(x, y, 9, 9, p.o); p.oval(x, y, 8, 8, "#2f7a45"); p.oval(x, y, 4, 4, "#f6ead0"); for (const [a, b] of [[-6, -3], [5, -4], [-4, 5], [6, 3], [0, -7]]) p.R(x + a, y + b, 2, 2, "#e0483e"); p.R(x - 3, y + 6, 6, 3, "#e0483e"); p.R(x - 1, y + 7, 2, 4, "#c0303a"); }
+
+// ───────── 방마다 ─────────
+const ROOM_DEFS = {
+  // 하늘이네 집 (처음부터 있던 방)
+  home: {
+    w: 11, h: 8,
+    paint(p) {
+      const { R, g } = p, o = "#4a2f2a";
+      R(0, 0, 176, 32, "#bfe3f2"); for (let x = 0; x < 176; x += 16) R(x + 7, 0, 2, 28, "#aed6e8"); R(0, 26, 176, 6, "#fff"); R(0, 31, 176, 1, "#8f6a4a");
+      for (let y = 32; y < 128; y += 8) { R(0, y, 176, 8, "#e2b27a"); R(0, y + 7, 176, 1, "#c8945c"); for (let x = (y % 16 ? 10 : 30); x < 176; x += 40) R(x, y, 1, 8, "#c8945c"); }
+      R(70, 5, 36, 20, o); R(71, 6, 34, 18, "#8fd4f2"); R(71, 18, 34, 6, "#8ed36b"); disc(g, 96, 11, 3, "#fff4b0"); R(87, 6, 2, 18, "#fff"); R(71, 14, 34, 1, "#fff"); R(64, 3, 9, 24, "#ff9fb8"); R(103, 3, 9, 24, "#ff9fb8"); R(62, 2, 52, 2, "#b4713f");
+      R(24, 8, 14, 12, o); R(25, 9, 12, 10, "#fff6dc"); g.drawImage(iconSprite("🌈", 12), 25, 8); R(134, 6, 22, 16, o); R(135, 7, 20, 14, "#fff6dc"); g.drawImage(iconSprite("🗺️", 16), 137, 6);
+      disc(g, 88, 84, 24, "#e87aa4"); disc(g, 88, 84, 21, "#ffc4d8"); disc(g, 88, 84, 13, "#e87aa4"); disc(g, 88, 84, 11, "#fff0f5");
+      R(80, 114, 16, 12, "#8a5c38"); R(81, 115, 14, 10, "#c98a55"); for (let i = 83; i < 94; i += 3) R(i, 115, 1, 10, "#a8683c");
+      R(0, 28, 17, 37, o); R(1, 29, 15, 35, "#b4713f"); R(1, 34, 15, 28, "#fff"); R(3, 36, 11, 7, "#e6eef8"); R(1, 45, 15, 17, "#5f93e0"); R(1, 45, 15, 3, "#cfe0fb"); for (const [a, b] of [[4, 51], [10, 54], [5, 58]]) R(a, b, 2, 2, "#ffd84a");
+      R(161, 42, 14, 8, o); R(162, 43, 12, 6, "#b4713f"); g.drawImage(iconSprite("🐷", 16), 160, 28);
+    },
+    things: [{ x: 0, y: 2, h: 2, hidden: true, bed: 1 }, { x: 10, y: 2, hidden: true, pig: 1 }],
+  },
+
+  // 새싹 유치원: 칠판 앞에 Sunny 선생님과 Jack 선생님, 책상마다 A반 친구들
+  school: { // 새싹 유치원 A반: 크리스마스 꾸미기
+    w: 19, h: 10, th: { wall: "#f6ead0", deco: "panel", wall2: "#e2cfa8", trim: "#8f6a4a", floor: "wood", f1: "#e8c48a", f2: "#cda06a", mat: "#c0303a" },
+    wall(p) {
+      snowWin(p, 22, 6, 24, 18); snowWin(p, 258, 6, 24, 18);
+      p.box(88, 2, 128, 23, "#8a5c38"); p.R(90, 4, 124, 17, "#2f5d46"); p.R(90, 21, 124, 3, "#b4713f"); p.R(190, 20, 7, 2, "#fff"); p.R(200, 20, 6, 2, "#e0483e");
+      chalk(p, "Class A", 125, 7); p.R(96, 6, 2, 2, "#fff"); p.R(206, 15, 2, 2, "#fff"); p.R(100, 16, 1, 1, "#fff"); p.R(203, 8, 1, 1, "#fff");
+      garland(p, 19 * T);
+      wreath(p, 66, 14); wreath(p, 238, 14);
+      for (const [x, c] of [[52, "#e0483e"], [226, "#4fc46a"], [76, "#4fc46a"], [250, "#e0483e"]]) { p.R(x, 20, 1, 3, "#fff"); p.box(x - 2, 22, 5, 5, c); p.R(x - 2, 22, 5, 2, "#fff"); }
+    },
+    things: [
+      { x: 0, y: 2, w: 2, top: 20, draw: (p, X, Y) => shelf(p, X, Y, 2, 20, [["🎅", "⛄"], []]), name: "학급 문고", say: ["크리스마스 그림책이 가득해!\n'산타 할아버지의 선물 썰매'가 제일 인기래.", "선반 위에서 눈사람 인형이 웃고 있어."] },
+      { x: 8, y: 3, w: 3, draw: (p, X, Y) => table(p, X, Y, 3, ["🍎", "🔔", "📚"], "#b4713f"), name: "선생님 책상", say: ["반짝반짝 빨간 사과와 작은 종이 놓여 있어.\n딸랑딸랑!", "칭찬 스티커가 가득해!\n오늘은 누가 받을까?"] },
+      { x: 17, y: 2, w: 2, top: 36, draw: (p, X, Y) => xmasTree(p, X, Y), name: "크리스마스 트리", say: ["우아, 반짝반짝 크리스마스 트리!\n꼭대기에 커다란 별이 빛나.", "A반 친구들이 만든 장식이 달려 있어.\n이건 누가 만들었을까?"] },
+      { x: 17, y: 3, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.ico("🎁", X, Y - 4, 14); p.ico("🎁", X + 16, Y - 2, 13); p.ico("🧸", X + 9, Y - 9, 12); }, name: "선물 상자", say: ["선물 상자에 '크리스마스까지 열지 마세요!'\n라고 쓰여 있어. 궁금하다!", "흔들어 보니 달그락 소리가 나.\n뭐가 들어 있을까?"] },
+      { x: 2, y: 2, top: 8, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.R(X + 7, Y, 2, 12, p.o); p.box(X + 3, Y + 10, 10, 4, "#8a5c38"); p.ico("🌍", X, Y - 10, 16); }, name: "지구본", say: ["빙글빙글 지구본!\n산타 할아버지는 북극에 사신대."] },
+      { x: 0, y: 8, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.ico("⛄", X - 1, Y - 8, 18); }, name: "눈사람", say: ["솜으로 만든 눈사람이야.\n당근 코가 귀여워!"] },
+      { x: 18, y: 8, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.ico("🦌", X - 1, Y - 8, 18); }, name: "루돌프 인형", say: ["빨간 코 루돌프 인형!\n코를 누르니까 반짝 빛나!"] },
+      ...[[2, 5, "leo"], [6, 5, "mia"], [11, 5, "lily"], [15, 5, "noah"], [2, 8, "maxkid"], [6, 8, "zoe"], [11, 8, "ruby"]].map(([x, y, via], i) => ({ x, y, w: 2, via,
+        draw: (p, X, Y) => table(p, X, Y, 2, [["🦖", "🚗"], ["🖍️", "🎨"], ["❄️", "🎤"], ["🧱", "🏰"], ["✂️", "📄"], ["📕", "🎀"], ["✉️", "✏️"]][i], ["#ffb4b4", "#b4e0ff", "#d8c4ff", "#ffe08a", "#b4f0c4", "#ffc8e8", "#ffd8a8"][i]) })),
+      { x: 15, y: 8, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["📒", "🖍️"], "#c8f0ff"), get name() { return ME.nick + " 자리"; }, say: ["내 자리야! 서랍에 크리스마스 카드가 들어 있어.", "책상에 '산타 할아버지께'라고 쓴 편지가 있어.\n어떤 선물을 부탁할까?"] },
+    ],
+  },
+
+  // 도서관: 사서 누리는 대출 데스크 뒤에
+  library: {
+    w: 11, h: 8, th: { wall: "#efe3cc", deco: "panel", wall2: "#d8c4a0", trim: "#6a4632", floor: "wood", f1: "#c98a55", f2: "#a8683c", mat: "#7a3a4a" },
+    wall(p) { win(p, 66, 4, 44, 19); curtains(p, 66, 4, 44, 19, "#a84a5a"); framed(p, 113, 5, "🤫", 10); },
+    floor(p) { p.oval(88, 86, 46, 22, "#7a3a4a"); p.oval(88, 86, 42, 19, "#a84a5a"); p.oval(88, 86, 30, 12, "#c86a6a"); },
+    things: [
+      { x: 0, y: 2, w: 3, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 3, 22, [[], []]), name: "책장", say: ["'개미는 자기 몸무게의 수십 배를\n들 수 있어요.' 우아, 힘이 세다!", "'세상에서 가장 큰 동물은 흰긴수염고래'\n라고 쓰여 있어.", "'한글은 세종대왕이 만들었어요.'\n고맙습니다, 세종대왕님!"] },
+      { x: 8, y: 2, w: 3, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 3, 22, [[], []]), name: "책장", say: ["그림책이 잔뜩 꽂혀 있어.\n'구름빵', '팥죽 할멈과 호랑이'…", "'달은 스스로 빛을 내지 않아요.\n햇빛을 받아서 빛나요.' 신기하다!"] },
+      { x: 4, y: 3, w: 3, via: "lib", draw: (p, X, Y) => counter(p, X, Y, 3, ["📕", "🔖", "📗"], "#e2b27a", "#8a5a3a") },
+      { x: 1, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["📖"]), name: "책 읽는 탁자", say: ["누가 읽던 그림책이 펼쳐져 있어.\n'아기 돼지 삼형제'네!"] },
+      { x: 8, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["📘", "🔍"]), name: "책 읽는 탁자", say: ["돋보기와 곤충 도감이 놓여 있어.\n무당벌레 점은 몇 개일까?"] },
+      { x: 10, y: 6, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.ico("🪴", X, Y - 6, 16); } },
+    ],
+  },
+
+  // 장난감 가게
+  toy: {
+    w: 11, h: 8, th: { wall: "#fff3c4", deco: "dots", wall2: ["#ff9fb8", "#8fd4f2", "#b4e88a", "#ffd84a"], trim: "#e8853c", floor: "check", f1: "#ffe0e6", f2: "#fff8f0", mat: "#e8853c" },
+    wall(p) { p.ico("🎈", 54, 1, 14); p.ico("🎈", 110, 3, 14); framed(p, 80, 2, "🧸", 12); },
+    things: [
+      { x: 0, y: 2, w: 3, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 3, 22, [["🧸", "🚂", "🤖"], ["🪀", "⚽", "🚗"]], "#e8853c"), name: "장난감 선반", say: ["곰인형이 날 보고 웃는 것 같아!", "기차, 로봇, 자동차…\n전부 갖고 싶다!"] },
+      { x: 8, y: 2, w: 3, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 3, 22, [["🦖", "🎸", "🚀"], ["✈️", "🎮", "🛸"]], "#e8853c"), name: "장난감 선반", say: ["UFO 모형이 반짝반짝 빛나!", "우주 로켓이다! 3, 2, 1, 발사~"] },
+      { x: 4, y: 3, w: 3, via: "toyk", draw: (p, X, Y) => counter(p, X, Y, 3, ["🎁", "🪀"], "#ffe08a", "#e8853c") },
+      { x: 1, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["🧩", "🎲"], "#8fd4f2"), name: "놀이 탁자", say: ["퍼즐 조각이 하나 모자라!\n…아, 탁자 밑에 있었네."] },
+      { x: 8, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["🚒", "🎹"], "#b4e88a"), name: "진열대", say: ["삐뽀삐뽀! 소방차 장난감이야.\n사다리가 쭉 올라가!"] },
+    ],
+  },
+
+  // 모자 가게
+  hat: {
+    w: 11, h: 8, th: { wall: "#f9d3e0", deco: "stripe", wall2: "#f2b8cc", trim: "#b8507a", floor: "wood", f1: "#9a6a4a", f2: "#7a4a34", mat: "#e87aa4" },
+    wall(p) { win(p, 62, 5, 22, 18); curtains(p, 62, 5, 22, 18, "#e87aa4"); framed(p, 98, 4, "🎩", 12); },
+    floor(p) { p.oval(88, 92, 34, 16, "#b8507a"); p.oval(88, 92, 30, 13, "#f7a8c4"); },
+    things: [
+      { x: 0, y: 2, w: 2, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 2, 22, [["🧢", "🎓"], ["👒", "⛑️"]], "#b8507a"), name: "모자 선반", say: ["졸업 모자도 있네!\n학교를 다 마치면 쓰는 모자래."] },
+      { x: 10, y: 2, top: 22, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 1, Y - 22, 14, 34, "#ffd84a"); p.R(X + 3, Y - 20, 10, 30, "#cfeaf6"); p.R(X + 5, Y - 18, 2, 10, "#fff"); p.R(X + 8, Y - 16, 1, 5, "#fff"); }, name: "전신 거울", say: ["거울 속의 내가 웃고 있어.\n오늘 정말 멋진데?"] },
+      { x: 4, y: 3, w: 3, via: "hatk", draw: (p, X, Y) => counter(p, X, Y, 3, ["🎀", "👑"], "#f7c8d8", "#b8507a") },
+      ...[[1, 5, "🎩"], [2, 5, "👒"], [8, 5, "🧢"], [9, 5, "🎓"]].map(([x, y, e]) => ({ x, y, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.R(X + 7, Y - 2, 2, 13, p.o); p.box(X + 3, Y + 10, 10, 4, "#b4713f"); p.oval(X + 8, Y - 4, 5, 4, p.o); p.oval(X + 8, Y - 4, 4, 3, "#f4e6d8"); p.ico(e, X + 1, Y - 18, 14); }, name: "모자 진열대", say: ["써 보고 싶은 모자가 가득해!", "모자를 쓰면 마을 친구들이\n깜짝 놀랄 거야!"] })),
+    ],
+  },
+
+  // 펫 가게
+  pet: {
+    w: 11, h: 8, th: { wall: "#d8f0c8", deco: "paws", wall2: "#b8dca8", trim: "#55b075", floor: "check", f1: "#f4ecd8", f2: "#e8dcc0", mat: "#55b075" },
+    wall(p) { win(p, 64, 5, 48, 18); framed(p, 114, 4, "🐾", 10); },
+    things: [
+      { x: 0, y: 2, w: 2, top: 14, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.box(X, Y + 6, 32, 8, "#6a4632"); p.box(X, Y - 14, 32, 21, "#57b5e8"); p.R(X + 1, Y + 2, 30, 4, "#e8d8a8"); p.ico("🐠", X + 3, Y - 11, 11); p.ico("🐟", X + 17, Y - 5, 11); p.ico("🌿", X + 22, Y - 9, 9); for (const [a, b] of [[8, -12], [10, -8], [27, -12]]) p.R(X + a, Y + b, 2, 2, "#d8f3ff"); }, name: "수족관", say: ["알록달록 물고기들이 헤엄치고 있어.\n보글보글~"] },
+      { x: 8, y: 2, w: 3, top: 14, draw: (p, X, Y) => { shadow(p, X, Y, 3); ["🐿️", "🐇", "🦜"].forEach((e, i) => { const x = X + i * 16; p.box(x, Y - 12, 16, 26, "#fff8ec"); p.R(x + 1, Y + 6, 14, 7, "#e8c89a"); for (let k = x + 2; k < x + 14; k += 3) p.R(k, Y + 7, 2, 1, "#f6dca8"); p.ico(e, x + 1, Y - 6, 14); }); }, name: "아기 동물 집", say: ["다람쥐가 도토리를 오물오물 먹고 있어!", "앵무새가 '안녕! 안녕!' 하고\n따라 말해!", "아기 토끼가 폴짝폴짝 뛰어놀아."] },
+      { x: 4, y: 3, w: 3, via: "petk", draw: (p, X, Y) => counter(p, X, Y, 3, ["🦴", "🥫"], "#e8f4d8", "#55b075") },
+      { x: 1, y: 5, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.oval(X + 16, Y + 7, 14, 6, "#b8403a"); p.oval(X + 16, Y + 7, 11, 4, "#f7a8a8"); p.ico("🐕", X + 8, Y - 5, 16); }, name: "강아지 방석", say: ["쿨쿨… 강아지가 낮잠을 자고 있어.\n쉿, 깨우지 말자!"] },
+      { x: 9, y: 5, top: 12, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.R(X + 6, Y - 4, 4, 16, "#c8a06a"); p.box(X + 1, Y - 6, 14, 4, "#8a6fc0"); p.box(X + 2, Y + 10, 12, 4, "#8a6fc0"); p.ico("🐈", X + 1, Y - 19, 14); }, name: "캣타워", say: ["야옹~ 고양이는 높은 곳을 좋아해."] },
+    ],
+  },
+
+  // 빵집: 빵집 아저씨는 진열대 뒤에
+  bakery: {
+    w: 11, h: 8, th: { wall: "#fbe8c8", deco: "panel", wall2: "#e8c89a", trim: "#b9784a", floor: "check", f1: "#e8c89a", f2: "#f6e2c0", mat: "#b9784a" },
+    wall(p) { p.box(62, 3, 52, 21, "#4a3a32"); p.R(64, 5, 48, 17, "#2f3a34"); p.ico("🥐", 66, 8, 12); p.ico("🍩", 82, 8, 12); p.ico("🍞", 98, 8, 12); },
+    things: [
+      { x: 0, y: 2, w: 3, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 3, 22, [["🥖", "🍞", "🥐"], ["🥯", "🧁", "🍪"]], "#b9784a"), name: "빵 선반", say: ["갓 구운 빵이 줄지어 있어.\n음~ 고소한 냄새!", "크루아상은 버터를 켜켜이 접어서\n만든대. 바삭바삭!"] },
+      { x: 8, y: 2, w: 3, top: 22, draw: (p, X, Y) => {
+        shadow(p, X, Y, 3); p.box(X, Y - 22, 48, 36, "#b5523a");
+        for (let y = Y - 20; y < Y + 12; y += 5) for (let x = X + ((y - Y) % 10 ? 2 : 7); x < X + 46; x += 10) p.R(x, y, 1, 5, "#8a3a2a");
+        for (let y = Y - 17; y < Y + 12; y += 5) p.R(X + 1, y, 46, 1, "#8a3a2a");
+        p.oval(X + 24, Y + 2, 13, 9, p.o); p.oval(X + 24, Y + 2, 12, 8, "#2a1a1a"); p.R(X + 11, Y + 3, 26, 8, "#2a1a1a");
+        p.oval(X + 24, Y + 7, 8, 3, "#e8853c"); p.R(X + 20, Y + 1, 3, 5, "#ffd84a"); p.R(X + 25, Y - 1, 3, 7, "#ff9f43"); p.R(X + 28, Y + 2, 2, 4, "#ffd84a");
+      }, name: "화덕", say: ["따끈따끈! 빵이 노릇노릇 익어 가고 있어.", "화덕은 아주 뜨거우니까\n가까이 가면 안 돼!"] },
+      { x: 4, y: 3, w: 3, via: "baker", draw: (p, X, Y) => { counter(p, X, Y, 3, [], "#f6e2c0", "#b9784a"); p.box(X + 3, Y - 2, 42, 12, "#e8f6fa"); p.ico("🍰", X + 6, Y - 2, 11); p.ico("🍩", X + 19, Y - 2, 11); p.ico("🧁", X + 32, Y - 2, 11); p.R(X + 5, Y - 1, 1, 6, "#fff"); } },
+      { x: 1, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["☕", "🍪"], "#fff6dc"), name: "빵집 탁자", say: ["따뜻한 코코아와 쿠키 한 접시.\n누가 먹다 갔을까?"] },
+      { x: 8, y: 5, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["🥛", "🧁"], "#fff6dc"), name: "빵집 탁자", say: ["우유와 컵케이크는 최고의 짝꿍!"] },
+    ],
+  },
+
+  // 마을회관: 촌장님 책상까지 빨간 카펫
+  hall: {
+    w: 13, h: 8, th: { wall: "#efe0c0", deco: "panel", wall2: "#c8945c", trim: "#7a4a2a", floor: "check", f1: "#ece8e0", f2: "#d8d2c6", mat: "#c0392b" },
+    wall(p) {
+      win(p, 30, 5, 22, 18); win(p, 156, 5, 22, 18);
+      for (const x of [64, 134]) { p.R(x - 1, 1, 12, 20, p.o); p.R(x, 2, 10, 18, "#d8503f"); p.R(x, 2, 10, 2, "#ffd84a"); p.ico("⭐", x + 1, 7, 8); p.R(x, 20, 4, 3, "#d8503f"); p.R(x + 6, 20, 4, 3, "#d8503f"); }
+      p.box(88, 1, 32, 24, "#ffd84a"); p.R(90, 3, 28, 20, "#fff6dc"); p.ico("🏘️", 92, 4, 24);
+    },
+    floor(p) { p.R(97, 64, 14, 64, "#ffd84a"); p.R(98, 64, 12, 64, "#c0392b"); p.R(100, 64, 1, 64, "#e0584a"); p.R(107, 64, 1, 64, "#e0584a"); },
+    things: [
+      { x: 0, y: 2, w: 2, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 2, 22, [["🏆", "🥇"], ["🏅", "🎖️"]], "#7a4a2a"), name: "트로피 장식장", say: ["마을 퀴즈 대회 트로피야!\n언젠가 내 이름도 새겨질까?"] },
+      { x: 11, y: 2, w: 2, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 2, 22, [[], []], "#7a4a2a"), name: "마을 기록 책장", say: ["퀴즈마을의 옛날이야기가\n가득 담긴 책들이야.", "'퀴즈마을 첫 번째 촌장님은\n수수께끼를 아주 좋아했다.'"] },
+      { x: 4, y: 2, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.ico("🪴", X, Y - 6, 16); } },
+      { x: 8, y: 2, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.ico("🪴", X, Y - 6, 16); } },
+      { x: 5, y: 3, w: 3, via: "mayor", draw: (p, X, Y) => counter(p, X, Y, 3, ["📜", "🔔"], "#a8683c", "#6a3f2c") },
+      ...[[1, 5], [9, 5]].map(([x, y]) => ({ x, y, w: 3, draw: (p, X, Y) => { shadow(p, X, Y, 3); p.R(X + 3, Y + 4, 2, 9, p.o); p.R(X + 43, Y + 4, 2, 9, p.o); p.box(X + 1, Y - 6, 46, 5, "#a8683c"); p.box(X + 1, Y + 1, 46, 5, "#c98a55"); }, name: "긴 의자", say: ["마을 회의 때 모두 여기 앉는대.\n오늘은 조용하네."] })),
+    ],
+  },
+
+  // 별빛 천문대: 별박사의 우주 연구실
+  observatory: {
+    w: 11, h: 8, th: { wall: "#1d2550", deco: "stars", trim: "#4a5a9a", floor: "check", f1: "#2e3560", f2: "#363e6e", mat: "#5a6aa8" },
+    wall(p) {
+      p.oval(88, 13, 13, 12, "#b4b8d8"); p.oval(88, 13, 11, 10, "#0d1430"); p.ico("🌙", 82, 7, 12); p.R(80, 16, 1, 1, "#fff"); p.R(95, 9, 1, 1, "#fff");
+      p.ico("🪐", 20, 4, 18); p.ico("☄️", 130, 4, 12); p.box(48, 5, 22, 16, "#0d1430"); for (const [a, b] of [[52, 9], [57, 12], [63, 8], [66, 16], [54, 17]]) p.R(a, b, 1, 1, "#ffd84a"); p.R(53, 10, 4, 1, "#5a6aa8"); p.R(58, 12, 5, 1, "#5a6aa8"); p.R(63, 9, 1, 4, "#5a6aa8");
+    },
+    floor(p) { p.oval(88, 86, 28, 12, "#4a5a9a"); p.oval(88, 86, 25, 10, "#5a6aa8"); },
+    things: [
+      { x: 1, y: 3, w: 2, draw: (p, X, Y) => table(p, X, Y, 2, ["📓", "🔬"], "#5a6aa8"), name: "연구 책상", say: ["별박사의 연구 노트야.\n'오늘 밤 유성우 예정!'이라고 적혀 있어."] },
+      { x: 8, y: 2, w: 2, h: 2, top: 12, draw: (p, X, Y) => { p.R(X + 4, Y + 28, 24, 3, "#00000033"); p.R(X + 15, Y + 10, 2, 18, "#8a8a9a"); p.R(X + 9, Y + 18, 2, 11, "#8a8a9a"); p.R(X + 21, Y + 18, 2, 11, "#8a8a9a"); p.ico("🔭", X, Y - 12, 32); }, name: "커다란 천체 망원경", say: ["망원경으로 보니 토성의 고리가 보여!\n우아~", "달에 울퉁불퉁 구덩이가 있어.\n운석이 부딪혀서 생긴 거래!"] },
+      { x: 1, y: 5, w: 2, top: 6, draw: (p, X, Y) => { table(p, X, Y, 2, [], "#4a5a9a"); disc(p.g, X + 16, Y - 9, 5, "#ffd84a"); disc(p.g, X + 16, Y - 9, 3, "#ffb03a"); for (const [a, b, c] of [[5, -6, "#b4b8d8"], [26, -11, "#57b5e8"], [9, -14, "#e0583e"], [28, -5, "#e8b06a"]]) p.R(X + a, Y + b, 3, 3, c); }, name: "태양계 모형", say: ["수, 금, 지, 화, 목, 토, 천, 해!\n태양 둘레를 도는 여덟 행성이야."] },
+      { x: 9, y: 5, top: 10, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 3, Y + 8, 10, 6, "#4a5a9a"); p.ico("🚀", X, Y - 10, 18); }, name: "로켓 모형", say: ["3, 2, 1, 발사!\n언젠가 진짜 우주에 가 보고 싶다."] },
+    ],
+  },
+
+  // 할머니네 농가: 통나무 벽, 벽난로, 채소가 가득한 식탁
+  farm: {
+    w: 11, h: 8, th: { wall: "#c8945c", deco: "logs", wall2: "#a8703c", trim: "#7a4a2a", floor: "wood", f1: "#b4713f", f2: "#8f5a30", mat: "#7fa858" },
+    wall(p) {
+      win(p, 66, 5, 30, 18); for (let i = 0; i < 18; i += 4) { p.R(62, 4 + i, 4, 2, "#e0483e"); p.R(96, 6 + i, 4, 2, "#e0483e"); } p.R(60, 3, 42, 2, "#7a4a2a");
+      p.R(118, 2, 1, 6, p.o); p.ico("🌶️", 112, 7, 12); p.R(136, 2, 1, 6, p.o); p.ico("🧄", 130, 7, 12); framed(p, 152, 5, "🐓", 10);
+    },
+    floor(p) { p.oval(32, 98, 20, 9, "#d8503f"); p.oval(32, 98, 16, 7, "#ffd84a"); p.oval(32, 98, 11, 4, "#7fa858"); },
+    things: [
+      { x: 0, y: 2, w: 2, top: 20, draw: (p, X, Y) => {
+        shadow(p, X, Y, 2); p.box(X, Y - 20, 32, 34, "#9a948c"); for (let y = Y - 16; y < Y + 12; y += 6) p.R(X + 1, y, 30, 1, "#7a746c");
+        p.box(X - 1, Y - 22, 34, 5, "#7a4a2a"); p.box(X + 6, Y - 6, 20, 19, "#2a1a1a"); p.R(X + 9, Y + 9, 14, 3, "#6a3a22");
+        p.R(X + 11, Y + 1, 3, 8, "#ff9f43"); p.R(X + 15, Y - 2, 3, 11, "#ffd84a"); p.R(X + 19, Y + 3, 3, 6, "#ff9f43"); p.R(X + 16, Y + 3, 1, 4, "#fff4b0");
+      }, name: "벽난로", say: ["타닥타닥, 따뜻한 벽난로야.\n겨울에도 집이 포근해!"] },
+      { x: 9, y: 2, w: 2, top: 6, draw: (p, X, Y) => { shadow(p, X, Y, 2); for (const [x, e] of [[0, "🥔"], [16, "🍎"]]) { p.box(X + x, Y - 4, 16, 17, "#c98a55"); p.R(X + x + 1, Y + 3, 14, 1, "#8a5c38"); p.ico(e, X + x + 2, Y - 8, 12); } }, name: "채소 상자", say: ["감자랑 사과가 가득!\n할머니가 직접 키우셨대."] },
+      { x: 4, y: 4, w: 3, via: "farmer", draw: (p, X, Y) => table(p, X, Y, 3, ["🧺", "🥕", "🌽"], "#c98a55") },
+      { x: 1, y: 6, draw: (p, X, Y) => p.ico("🐈", X, Y - 4, 15), name: "고양이 나비", say: ["그르릉… 할머니네 고양이가\n양탄자 위에서 졸고 있어."] },
+    ],
+  },
+
+  // 공룡 박물관: 가운데에 커다란 공룡 뼈
+  museum: {
+    w: 13, h: 8, th: { wall: "#d8d0c0", deco: "stone", wall2: "#bfb6a6", trim: "#7a6a5a", floor: "stone", f1: "#c8c0b0", f2: "#ada594", mat: "#8f7a5a" },
+    wall(p) { framed(p, 22, 4, "🌋", 14); framed(p, 168, 4, "☄️", 14); p.box(84, 3, 40, 12, "#7a6a5a"); for (const [i, e] of ["🦕", "🦖", "🦴"].entries()) p.ico(e, 90 + i * 11, 4, 10); },
+    things: [
+      { x: 4, y: 2, w: 5, h: 2, top: 18, draw: (p, X, Y) => {
+        p.R(X + 4, Y + 28, 72, 3, "#00000026"); p.box(X + 2, Y + 14, 76, 16, "#8a7a6a"); p.R(X + 3, Y + 15, 74, 3, "#b0a090");
+        p.g.drawImage(tinted("🦕", 50, "#f2ead8", "#5a4a3a"), X + 14, Y - 26); p.box(X + 30, Y + 21, 20, 6, "#ffd84a");
+      }, name: "공룡 뼈 화석", say: ["목이 아주아주 긴 공룡의 뼈야!\n높은 나무의 잎을 먹었대.", "이 뼈는 아주아주 오래전,\n사람이 살기 훨씬 전의 거래!"] },
+      { x: 1, y: 3, draw: (p, X, Y) => vitrine(p, X, Y, "🥚"), name: "공룡 알 화석", say: ["공룡도 알에서 태어났대.\n이 알은 돌처럼 단단해!"] },
+      { x: 1, y: 5, draw: (p, X, Y) => vitrine(p, X, Y, "🦴"), name: "공룡 다리뼈", say: ["내 키만큼 커다란 다리뼈야!"] },
+      { x: 11, y: 3, draw: (p, X, Y) => vitrine(p, X, Y, "🦷"), name: "티라노 이빨", say: ["티라노사우루스의 이빨은\n바나나만큼 컸대!"] },
+      { x: 11, y: 5, draw: (p, X, Y) => vitrine(p, X, Y, "🐾"), name: "공룡 발자국", say: ["진흙에 남은 발자국이\n돌로 굳어서 화석이 되었어."] },
+    ],
+  },
+};
