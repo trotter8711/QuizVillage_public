@@ -1776,7 +1776,9 @@ async function title() {
   }
   el.classList.add("hide"); showNames(); const first = S.own.length === 0 && S.exp === 0 && S.lv === 1 && !S.gift && !Object.keys(S.stat).length;
   Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]);
-  for (const k in S.placed) { const [x, y] = k.split(",").map(Number), r = ROOMS.home; if (x >= r.w || y >= r.h || r.solid[y * r.w + x] || thingAt(r, x, y) || (x === r.door[0] && y === r.door[1])) delete S.placed[k]; } // 집 구조가 바뀌어도 장난감이 벽에 끼지 않게 const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
+  // 집 구조가 바뀌어도 장난감이 벽에 끼지 않게
+  for (const k in S.placed) { const [x, y] = k.split(",").map(Number), r = ROOMS.home; if (x >= r.w || y >= r.h || r.solid[y * r.w + x] || thingAt(r, x, y) || (x === r.door[0] && y === r.door[1])) delete S.placed[k]; }
+  const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
   if (S.room && Net.ready && Net.room !== S.room) joinRoom(S.room); updateEmoteBtn(); // 지난번 방에 다시 들어간다
   sparks = []; for (let i = 0; i < 6; i++) addSpark();
   ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.remove("hide")); hud(); save(); // 남은 시간은 메뉴에서만 보여요
