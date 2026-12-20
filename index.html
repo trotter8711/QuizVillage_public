@@ -204,12 +204,36 @@
 <div id="toast" class="win hide"></div>
 <div id="rotate"><div class="win"><div class="ph">📱</div><p>퀴즈마을은 <b>가로 화면</b> 게임이에요.<br>핸드폰을 옆으로 돌려 주세요!</p><button id="b-rot" class="hide">가로 화면으로 보기</button></div></div>
 
-<script src="data/items.js"></script>
-<script src="data/quizzes.js"></script>
-<script src="data/sprites.js"></script>
-<script src="data/rooms.js"></script>
-<script src="data/sound.js"></script>
-<script src="data/net.js"></script>
-<script src="data/game.js"></script>
+<script>
+// 가족 이름 팩: 이 기기에만 저장된 이름으로 바꿔 보여 준다. 공개 코드와 서버에는 이름이 없다.
+// 켜기: 주소 끝에 #names=코드 를 붙여 한 번 열기, 끄기: #names=off
+(function () {
+  var FILES = ["items", "quizzes", "sprites", "rooms", "sound", "net", "game"], K = "quiz-village-names", pack = null, slots = null;
+  var dec = function (s) { return JSON.parse(decodeURIComponent(escape(atob(s)))); };
+  try {
+    var m = location.hash.match(/^#names=([A-Za-z0-9+\/=]+|off)$/);
+    if (m) {
+      if (m[1] === "off") localStorage.removeItem(K); else { dec(m[1]); localStorage.setItem(K, m[1]); }
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    var raw = localStorage.getItem(K);
+    if (raw) pack = dec(raw);
+  } catch (e) { pack = null; }
+  addEventListener("hashchange", function () { if (/^#names=/.test(location.hash)) location.reload(); });
+  var get = function (u) { var x = new XMLHttpRequest(); x.open("GET", u, false); x.send(); if (x.status !== 200) throw u; return x.responseText; };
+  if (pack) try { slots = JSON.parse(get("data/slots.json")); if (slots.v !== pack.v) slots = null; } catch (e) { slots = null; }
+  if (slots && pack.s[slots.title] != null) document.title = pack.s[slots.title];
+  FILES.forEach(function (n) {
+    var f = "data/" + n + ".js", src = f, sl = slots && slots.files[f];
+    if (sl) try {
+      var t = get(f), out = "", at = 0;
+      if (t.length !== sl.n) throw f;
+      sl.s.forEach(function (r) { var v = pack.s[r[2]]; if (v == null) return; out += t.slice(at, r[0]) + v; at = r[0] + r[1]; });
+      src = URL.createObjectURL(new Blob([out + t.slice(at)], { type: "text/javascript" }));
+    } catch (e) { src = f; }
+    document.write('<script src="' + src + '"><\/script>');
+  });
+})();
+</script>
 </body>
 </html>

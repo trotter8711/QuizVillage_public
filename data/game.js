@@ -1394,10 +1394,14 @@ async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 �
     if (best && best[1].ok) lines.push(`${josa(SUBNAME[best[0]], "을/를")} 벌써 ${best[1].ok}문제나 한 번에 맞혔다며?\n정말 멋지다!`);
     if (pt) lines.push(`${josa(pt.name, "이/가")} 널 정말 좋아하나 봐.\n졸졸 따라다니는 게 귀엽네!`);
   } else {
-    lines.push(`오, ${CONFIG.name === ME.name ? "우리 " : ""}${ME.nick}! 오늘은 어떤 퀴즈를 풀었니?`, "돼지저금통은 열어 봤니?\n매일 하루에 한 번 용돈이 들어 있단다.", `${ME.call}, 아빠랑 하이파이브! 짝!`, "용돈은 차곡차곡 모으면\n더 멋진 걸 살 수 있단다.");
-    if (S.lv >= 3) lines.push(`벌써 레벨 ${josa(S.lv, "이라니/라니")}, 아빠보다 똑똑해지겠는걸?`);
-    const want = ALL.filter(i => !S.own.includes(i.id)).sort((a, b) => a.price - b.price).find(i => i.price > S.coin);
-    if (want) lines.push(`${want.name}, 갖고 싶지 않니?\n${won(want.price - S.coin)}만 더 모으면 살 수 있겠구나!`);
+    lines.push( // 아빠가 실제로 자주 하는 말
+      "우리 공쥬~ 손은 씻었어?",
+      "오늘 아침은 잠깨 음식 뭘로 줄까~~",
+      "오늘 저녁은 아빠가 괴물 파스타 해줄까?",
+      "큰물친구는 주말에 한번만인거 알지?",
+      `${ME.call}, 치카치카 잘해야지~ 구석구석 꼼꼼히!`,
+      `${ME.call}! 아빠 시간없어, 빨리 옷갈아입고 준비해!`,
+      "아빠가 제일 중요한게 뭐라고 했지? 건강! 옳지~~");
   }
   let i; do { i = rnd(lines.length); } while (lines.length > 1 && lines[i] === f.last); f.last = lines[i];
   try { await say(f.name, lines[i]); } finally { f.dir = f.face; }
