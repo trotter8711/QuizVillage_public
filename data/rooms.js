@@ -117,23 +117,149 @@ function snowWin(p, x, y, w, h) { // 눈 오는 창문
 }
 function wreath(p, x, y) { p.oval(x, y, 9, 9, p.o); p.oval(x, y, 8, 8, "#2f7a45"); p.oval(x, y, 4, 4, "#f6ead0"); for (const [a, b] of [[-6, -3], [5, -4], [-4, 5], [6, 3], [0, -7]]) p.R(x + a, y + b, 2, 2, "#e0483e"); p.R(x - 3, y + 6, 6, 3, "#e0483e"); p.R(x - 1, y + 7, 2, 4, "#c0303a"); }
 
+// ── 하늘이네 집 그림 도구 ──
+const HOME_FLOOR = { c: ["#ecc994", "#d9b07a"], k: ["#dca870", "#c48e56"], i: ["#f0c79a", "#dcae80"], b: ["#c99a6a", "#b0804f"], g: ["#c8cdd2", "#b2b8be"], h: ["#eef0f2", "#c4c8cc"], D: ["#eef0f2", "#c4c8cc"], t: ["#7d8a94", "#68747e"] };
+const HOME_PAPER = { c: "#efe2f4", g: "#e4e8ec", k: "#f6eedf", i: "#ffdde8", h: "#f6eedf", D: "#f6eedf", t: "#dff0f4", b: "#e0eaf4" };
+function homePaint(p, plan) {
+  const { R } = p, H = plan.length, W = plan[0].length, at = (x, y) => (plan[y] || "")[x] || "#", wall = (x, y) => at(x, y) === "#";
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // 바닥
+    const z = at(x, y), X = x * T, Y = y * T; if (z === "#") continue; const [a, b] = HOME_FLOOR[z];
+    if (z === "g" || z === "t") { R(X, Y, 16, 16, a); R(X, Y + 15, 16, 1, b); R(X + 15, Y, 1, 16, b); R(X, Y + 7, 16, 1, b); R(X + 7, Y, 1, 16, b); }
+    else if (z === "h" || z === "D") { R(X, Y, 16, 16, a); for (const [u, v] of [[0, 3], [8, 11]]) { R(X + u + 2, Y + v, 4, 1, b); R(X + u + 1, Y + v + 1, 1, 3, b); R(X + u + 6, Y + v + 1, 1, 3, b); R(X + u + 2, Y + v + 4, 4, 1, b); } }
+    else for (let j = 0; j < 16; j += 8) { R(X, Y + j, 16, 8, a); R(X, Y + j + 7, 16, 1, b); R(X + ((x * 5 + y * 3 + j) % 3) * 5 + 1, Y + j, 1, 7, b); }
+  }
+  const rug = (cx, cy, r1, r2, c1, c2) => { p.oval(cx, cy, r1 + 1, r2 + 1, p.o); p.oval(cx, cy, r1, r2, c1); p.oval(cx, cy, r1 - 4, r2 - 3, c2); };
+  rug(5 * T + 4, 18 * T + 8, 34, 22, "#9ab8d8", "#c8dcef"); // 거실 러그
+  rug(16 * T + 8, 7 * T + 10, 22, 13, "#e87aa4", "#ffc4d8"); // 하늘이 방 러그
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { // 벽
+    if (!wall(x, y)) continue; const X = x * T, Y = y * T, cap = "#d8cab6", edge = "#8a7660";
+    const top2 = y < 2 && !wall(x, 2), below = at(x, y + 1);
+    if (top2) { // 맨 위 바깥벽: 두 칸짜리 벽면
+      if (y === 0) { R(X, 0, 16, 4, cap); R(X, 4, 16, 28, HOME_PAPER[at(x, 2)]); R(X, 26, 16, 5, "#fff"); R(X, 31, 16, 1, edge); }
+      continue;
+    }
+    if (below !== "#" && y >= 2) { R(X, Y, 16, 5, cap); R(X, Y + 4, 16, 1, edge); R(X, Y + 5, 16, 9, HOME_PAPER[below]); R(X, Y + 13, 16, 3, "#fff"); R(X, Y + 15, 16, 1, edge); }
+    else { R(X, Y, 16, 16, cap); for (let k = 3; k < 16; k += 6) R(X + 2, Y + k, 12, 1, "#cdbea8"); }
+    if (y >= 2 && !wall(x - 1, y) && x > 0) R(X, Y, 1, 16, edge);
+    if (!wall(x + 1, y) && x < W - 1) R(X + 15, Y, 1, 16, edge);
+    if (y >= 2 && !wall(x, y - 1)) R(X, Y, 16, 1, edge);
+  }
+  // 창문: 옷방(넓힌 베란다 창), 다용도 베란다, 안쪽 창
+  snowWin(p, 14, 6, 40, 18); for (const x of [8, 11, 14, 17]) snowWin(p, x * T + 2, 6, 28, 18);
+  garland(p, 6 * T); garland(p, 20 * T);
+  for (const x of [14, 16, 18]) { p.box(x * T + 3, 4 * T + 5, 26, 8, "#bcd8ec"); p.R(x * T + 15, 4 * T + 6, 2, 6, "#fff"); } // 하늘이 방 창
+  p.box(7 * T + 3, 4 * T + 5, 26, 8, "#bcd8ec"); p.box(10 * T + 3, 4 * T + 5, 26, 8, "#bcd8ec");
+  framed(p, 14 * T + 2, 10 * T - 1, "🌈", 8); // 하늘이 방 문 옆
+  p.ico("🗺️", 3 * T, 10 * T + 4, 10); framed(p, 1 * T + 4, 10 * T + 1, "👨‍👩‍👧", 8); // 현관 벽 가족사진
+  // 현관문 (왼쪽)
+  R(0, 12 * T - 12, 6, 28, p.o); R(1, 12 * T - 11, 4, 26, "#8a5a36"); R(3, 12 * T + 2, 2, 2, "#ffd84a"); wreath(p, 9, 12 * T - 16);
+  R(T + 1, 12 * T + 3, 13, 11, "#8a5c38"); R(T + 2, 12 * T + 4, 11, 9, "#c0303a");
+  // 하늘이 침대 (오른쪽 아래, 세로)
+  const bx = 19 * T, by = 8 * T; R(bx + 1, by - 6, 14, 6, p.o); R(bx + 2, by - 5, 12, 4, "#f08fa8");
+  p.box(bx, by - 2, 16, 34, "#fff"); p.box(bx + 2, by, 12, 7, "#fff6f8"); p.box(bx, by + 9, 16, 23, "#ff9fb8"); p.R(bx + 1, by + 10, 14, 2, "#ffc4d8");
+  for (const [a, b] of [[4, 16], [10, 22], [5, 27]]) p.ico("❤️", bx + a - 2, by + b - 2, 6);
+  p.ico("🧸", bx + 1, by - 2, 9);
+}
+function closetWall(p, X, Y, n) { // 왼쪽 벽 붙박이장
+  const H = n * T; p.R(X + 14, Y, 3, H, "#00000022"); p.box(X, Y - 10, 15, H + 10, "#f4f0ea");
+  for (let k = 0; k < n; k++) { p.R(X + 1, Y + k * T + 15, 13, 1, "#c8bfb2"); p.R(X + 11, Y + k * T + 4, 2, 6, "#b89a6a"); }
+  p.R(X + 1, Y - 9, 13, 3, "#e0dbd2");
+}
+function washer(p, X, Y, c) { shadow(p, X, Y, 1); p.box(X + 1, Y - 6, 14, 20, c); p.R(X + 2, Y - 5, 12, 3, "#c8d0d8"); p.oval(X + 8, Y + 5, 5, 5, "#6a7680"); p.oval(X + 8, Y + 5, 4, 4, "#9fd0ee"); p.R(X + 6, Y + 3, 2, 2, "#fff"); }
+function kitchenRow(p, X, Y) { // 왼쪽 벽 조리대: 가스레인지, 싱크대
+  p.R(X + 14, Y, 3, 80, "#00000022"); p.box(X, Y - 6, 15, 86, "#f6f6f2"); p.R(X + 1, Y - 5, 13, 84, "#d8dcdc");
+  for (let k = 1; k < 5; k++) p.R(X + 1, Y + k * T - 1, 13, 1, "#b8bcbc");
+  p.box(X + 2, Y + 1, 11, 22, "#3a3a40"); for (const v of [6, 16]) { p.oval(X + 7, Y + v, 3, 3, "#8a8a90"); p.oval(X + 7, Y + v, 1, 1, "#3a3a40"); }
+  p.box(X + 2, Y + 38, 11, 18, "#e8eef2"); p.R(X + 3, Y + 39, 9, 16, "#b8d4e4"); p.oval(X + 7, Y + 47, 2, 2, "#8a9aa6"); p.R(X + 1, Y + 42, 2, 2, "#9aa6b2");
+  p.ico("🍳", X + 1, Y + 62, 12);
+}
+function desk(p, X, Y) { shadow(p, X, Y, 2); p.box(X + 1, Y - 8, 30, 22, "#a8603e"); p.R(X + 2, Y - 7, 28, 3, "#c07a50"); p.ico("📒", X + 3, Y - 6, 11); p.ico("🖍️", X + 16, Y - 5, 10); p.oval(X + 16, Y + 18, 5, 3, "#4a4a52"); }
+function toilet(p, X, Y) { shadow(p, X, Y, 1); p.box(X + 3, Y - 2, 10, 6, "#fff"); p.oval(X + 8, Y + 8, 5, 6, p.o); p.oval(X + 8, Y + 8, 4, 5, "#fff"); p.oval(X + 8, Y + 9, 2, 3, "#d6eef6"); }
+function sink(p, X, Y) { shadow(p, X, Y, 1); p.box(X + 2, Y - 2, 12, 12, "#fff"); p.oval(X + 8, Y + 5, 4, 3, "#bfe3f2"); p.R(X + 7, Y - 1, 2, 3, "#9aa6b2"); p.ico("🧼", X + 1, Y - 10, 8); }
+function tub(p, X, Y) { p.box(X, Y - 2, 32, 48, "#fff"); p.box(X + 4, Y + 2, 24, 40, "#bfe3f2"); p.R(X + 5, Y + 3, 22, 3, "#e0f3fb"); p.ico("🦆", X + 10, Y + 18, 12); p.R(X + 14, Y, 4, 3, "#9aa6b2"); }
+function sofa(p, X, Y) { // 왼쪽 벽 소파 (세로)
+  p.R(X + 16, Y + 2, 3, 62, "#00000022"); p.box(X, Y - 4, 17, 68, "#d8d2c4"); p.R(X + 1, Y - 3, 5, 66, "#c4bcac");
+  for (const v of [2, 22, 42]) p.box(X + 6, Y + v, 10, 19, "#ece6d8");
+  p.box(X + 7, Y + 6, 8, 8, "#a84a5a"); p.box(X + 7, Y + 44, 8, 8, "#7a8a9a");
+}
+function tvWall(p, X, Y) { p.R(X - 2, Y + 2, 3, 46, "#00000022"); p.box(X + 6, Y - 4, 10, 52, "#6a4a3a"); p.box(X + 1, Y + 4, 6, 36, "#22252c"); p.R(X + 2, Y + 6, 4, 32, "#3a4a6a"); p.R(X + 3, Y + 8, 1, 10, "#6a8ab8"); }
+function bigBed(p, X, Y) { // 안방 침대: 머리맡이 오른쪽
+  p.R(X + 2, Y + 30, 46, 3, "#00000022"); p.box(X + 42, Y - 6, 6, 38, "#6a4a3a");
+  p.box(X, Y - 2, 44, 32, "#fff"); p.box(X + 30, Y, 11, 12, "#f4f4f4"); p.box(X + 30, Y + 15, 11, 12, "#f4f4f4");
+  p.box(X, Y - 2, 28, 32, "#5a5a64"); for (let j = 0; j < 30; j += 4) for (let i = (j % 8 ? 2 : 0); i < 26; i += 4) p.R(X + 1 + i, Y - 1 + j, 2, 2, "#e8e8ee");
+}
+
 // ───────── 방마다 ─────────
 const ROOM_DEFS = {
-  // 하늘이네 집 (처음부터 있던 방)
+  // 하늘이네 집 (위: 옷방·다용도 베란다·부엌·하늘이 방, 가운데: 현관·거실·욕실, 아래: 안방·안방 욕실)
+  // 왼쪽 위 베란다는 옷방으로, 아래 베란다는 거실과 안방으로 넓혔어요
   home: {
-    w: 11, h: 8,
-    paint(p) {
-      const { R, g } = p, o = "#4a2f2a";
-      R(0, 0, 176, 32, "#bfe3f2"); for (let x = 0; x < 176; x += 16) R(x + 7, 0, 2, 28, "#aed6e8"); R(0, 26, 176, 6, "#fff"); R(0, 31, 176, 1, "#8f6a4a");
-      for (let y = 32; y < 128; y += 8) { R(0, y, 176, 8, "#e2b27a"); R(0, y + 7, 176, 1, "#c8945c"); for (let x = (y % 16 ? 10 : 30); x < 176; x += 40) R(x, y, 1, 8, "#c8945c"); }
-      R(70, 5, 36, 20, o); R(71, 6, 34, 18, "#8fd4f2"); R(71, 18, 34, 6, "#8ed36b"); disc(g, 96, 11, 3, "#fff4b0"); R(87, 6, 2, 18, "#fff"); R(71, 14, 34, 1, "#fff"); R(64, 3, 9, 24, "#ff9fb8"); R(103, 3, 9, 24, "#ff9fb8"); R(62, 2, 52, 2, "#b4713f");
-      R(24, 8, 14, 12, o); R(25, 9, 12, 10, "#fff6dc"); g.drawImage(iconSprite("🌈", 12), 25, 8); R(134, 6, 22, 16, o); R(135, 7, 20, 14, "#fff6dc"); g.drawImage(iconSprite("🗺️", 16), 137, 6);
-      disc(g, 88, 84, 24, "#e87aa4"); disc(g, 88, 84, 21, "#ffc4d8"); disc(g, 88, 84, 13, "#e87aa4"); disc(g, 88, 84, 11, "#fff0f5");
-      R(80, 114, 16, 12, "#8a5c38"); R(81, 115, 14, 10, "#c98a55"); for (let i = 83; i < 94; i += 3) R(i, 115, 1, 10, "#a8683c");
-      R(0, 28, 17, 37, o); R(1, 29, 15, 35, "#b4713f"); R(1, 34, 15, 28, "#fff"); R(3, 36, 11, 7, "#e6eef8"); R(1, 45, 15, 17, "#5f93e0"); R(1, 45, 15, 3, "#cfe0fb"); for (const [a, b] of [[4, 51], [10, 54], [5, 58]]) R(a, b, 2, 2, "#ffd84a");
-      R(161, 42, 14, 8, o); R(162, 43, 12, 6, "#b4713f"); g.drawImage(iconSprite("🐷", 16), 160, 28);
-    },
-    things: [{ x: 0, y: 2, h: 2, hidden: true, bed: 1 }, { x: 10, y: 2, hidden: true, pig: 1 }],
+    w: 20, h: 24, door: [0, 12], enter: [1, 12, 3], light: [5, 18],
+    plan: [ // c 옷방  g 베란다  k 부엌·거실  i 하늘이 방  h 현관  t 욕실  b 안방  # 벽  D 현관문
+      "####################",
+      "####################",
+      "cccccc#ggggggggggggg",
+      "cccccc#ggggggggggggg",
+      "cccccc###g##########",
+      "cccccc#kkkkk#iiiiiii",
+      "cccccc#kkkkk#iiiiiii",
+      "cccccc#kkkkk#iiiiiii",
+      "cccccc#kkkkk#iiiiiii",
+      "cccccc#kkkkk#iiiiiii",
+      "#####c#kkkkk#i######",
+      "hhhhkkkkkkkkkkk#tttt",
+      "Dhhhkkkkkkkkkkkttttt",
+      "hhhhkkkkkkkkkkk#tttt",
+      "kkkkkkkkkk#b########",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbbbbbb",
+      "kkkkkkkkkk#bbbbb#t##",
+      "kkkkkkkkkk#bbbbb#ttt",
+      "kkkkkkkkkk#bbbbb#ttt",
+    ],
+    paint(p) { homePaint(p, this.plan); },
+    things: [
+      // 옷방
+      { x: 0, y: 2, h: 7, draw: (p, X, Y) => closetWall(p, X, Y, 7), name: "붙박이장", closet: 1 },
+      { x: 5, y: 2, top: 14, draw: (p, X, Y) => { p.box(X + 2, Y - 14, 12, 28, "#c9a77c"); p.R(X + 4, Y - 12, 8, 23, "#cfe9f6"); p.R(X + 5, Y - 11, 2, 12, "#fff"); }, name: "전신 거울", say: ["거울 속에 내가 있어!\n오늘 옷 정말 잘 어울린다~", "거울아 거울아,\n세상에서 누가 제일 멋쟁이니? …바로 나!"] },
+      { x: 3, y: 6, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.oval(X + 8, Y + 6, 7, 5, p.o); p.oval(X + 8, Y + 6, 6, 4, "#e8a0b8"); p.oval(X + 8, Y + 5, 4, 2, "#f6c6d6"); }, name: "푹신 의자", say: ["옷 갈아입을 때 앉는 동그란 의자야.\n폭신폭신~"] },
+      // 다용도 베란다
+      { x: 7, y: 2, draw: (p, X, Y) => washer(p, X, Y, "#f4f6f8"), name: "세탁기", say: ["윙윙~ 빨래가 빙글빙글 돌아가고 있어!", "세탁기 안에서 거품이 보글보글~"] },
+      { x: 8, y: 2, draw: (p, X, Y) => washer(p, X, Y, "#e2e6ea"), name: "건조기", say: ["따끈따끈 보송보송!\n건조기에서 꺼낸 수건은 정말 포근해."] },
+      { x: 12, y: 2, w: 3, draw: (p, X, Y) => { shadow(p, X, Y, 3); p.R(X + 2, Y - 10, 2, 24, p.o); p.R(X + 42, Y - 10, 2, 24, p.o); p.R(X + 2, Y - 10, 42, 2, p.o); [["#ffd84a", 6], ["#8fd4f2", 16], ["#ff9fb8", 28], ["#fff", 36]].forEach(([c, x]) => p.box(X + x, Y - 8, 7, 12, c)); }, name: "빨래 건조대", say: ["내 양말이랑 수건이 나란히 말라 가고 있어.", "햇볕에 바싹 말리면 냄새도 좋아!"] },
+      { x: 18, y: 2, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.ico("🪴", X, Y - 4, 15); p.ico("🌵", X + 16, Y - 2, 13); }, name: "화분", say: ["베란다에서 쑥쑥 자라는 화분들!\n물은 일주일에 한 번만 줘도 된대."] },
+      // 부엌 (식탁 없음)
+      { x: 7, y: 5, h: 5, draw: (p, X, Y) => kitchenRow(p, X, Y), name: "부엌 조리대", say: ["싱크대랑 가스레인지가 나란히 있어.\n불 쓸 때는 꼭 어른이랑 같이!", "보글보글~ 엄마가 맛있는 걸 만들고 있나 봐!"] },
+      { x: 11, y: 5, top: 16, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 1, Y - 16, 14, 30, "#eef2f6"); p.R(X + 2, Y - 3, 12, 1, "#b8c2cc"); p.R(X + 11, Y - 12, 1, 6, "#9aa6b2"); p.R(X + 11, Y + 1, 1, 6, "#9aa6b2"); p.ico("⭐", X + 3, Y - 13, 7); }, name: "냉장고", say: ["냉장고 문에 내가 그린 그림이 붙어 있어!", "냉장고 안에 딸기랑 우유가 있어.\n간식은 엄마한테 물어보고 먹기!"] },
+      // 하늘이 방: 책상은 위, 침대는 오른쪽 아래에 세로로
+      { x: 16, y: 5, w: 2, top: 8, draw: (p, X, Y) => desk(p, X, Y), name: "내 책상", say: ["내 책상! 색연필이랑 스케치북이 있어.", "책상 위에 산타 할아버지께 쓴 편지가 있어. 비밀이야!"] },
+      { x: 13, y: 5, top: 6, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 2, Y - 6, 12, 20, "#f6d0dc"); p.ico("🐷", X, Y - 13, 16); } , pig: 1 },
+      { x: 19, y: 8, h: 2, hidden: true, bed: 1 },
+      { x: 15, y: 9, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 1, Y + 1, 14, 12, "#ffcf6a"); p.R(X + 1, Y + 4, 14, 1, p.o); p.ico("🧸", X + 2, Y - 8, 12); }, name: "장난감 상자", say: ["장난감 상자에 인형이랑 블록이 가득!\n다 놀고 나면 제자리에 쏙~"] },
+      // 현관
+      { x: 0, y: 11, w: 2, top: 6, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.box(X, Y - 6, 32, 20, "#5a4036"); p.R(X + 2, Y - 4, 13, 16, "#6e5044"); p.R(X + 17, Y - 4, 13, 16, "#6e5044"); p.R(X + 13, Y + 2, 1, 4, "#d8b070"); p.R(X + 18, Y + 2, 1, 4, "#d8b070"); }, name: "신발장", say: ["신발장에 내 운동화랑 장화가 있어.\n나갈 땐 신발 꼭 신기!"] },
+      // 욕실
+      { x: 16, y: 11, draw: (p, X, Y) => toilet(p, X, Y), name: "변기", say: ["볼일 보고 물 내리기! 쏴아~\n그리고 손 씻기도 잊지 말기!"] },
+      { x: 17, y: 11, draw: (p, X, Y) => sink(p, X, Y), name: "세면대", say: ["뽀득뽀득 손 씻기!\n비누 거품을 내서 30초 동안 싹싹~"] },
+      { x: 18, y: 11, w: 2, h: 3, draw: (p, X, Y) => tub(p, X, Y), name: "욕조", say: ["욕조에 고무 오리가 동동 떠 있어!", "따뜻한 물에 풍덩~\n목욕하고 나면 기분이 상쾌해!"] },
+      // 거실 (아래 베란다까지 넓어짐)
+      { x: 0, y: 16, h: 4, draw: (p, X, Y) => sofa(p, X, Y), name: "소파", say: ["푹신한 소파! 가족이 다 같이 앉아서\n영화 보는 시간이 제일 좋아.", "소파 쿠션 밑에서 동전을 찾았…\n…아니, 사탕 껍질이었어!"] },
+      { x: 3, y: 17, h: 2, draw: (p, X, Y) => { shadow(p, X, Y + 16, 1); p.box(X + 1, Y - 2, 14, 32, "#8a4a32"); p.R(X + 2, Y - 1, 12, 2, "#a8603e"); p.ico("📚", X + 2, Y + 2, 11); p.ico("🍊", X + 3, Y + 15, 10); }, name: "거실 탁자", say: ["탁자 위에 그림책이랑 귤이 있어.\n귤 하나 까 먹을까?"] },
+      { x: 9, y: 16, h: 3, top: 4, draw: (p, X, Y) => tvWall(p, X, Y), name: "텔레비전", say: ["텔레비전은 하루에 조금만!\n아빠랑 약속했어.", "지금은 퀴즈마을 놀이가 더 재밌어!"] },
+      { x: 7, y: 21, w: 2, top: 36, draw: (p, X, Y) => xmasTree(p, X, Y), name: "크리스마스 트리", say: ["우리 가족이 같이 꾸민 트리야!\n반짝반짝 전구가 예쁘다.", "트리 아래에 선물을 놓아 둘 거야.\n산타 할아버지, 꼭 와 주세요!"] },
+      { x: 0, y: 22, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.ico("🪴", X, Y - 6, 16); p.ico("🎹", X + 16, Y - 2, 13); }, name: "넓어진 거실 창가", say: ["원래 베란다였던 곳이야.\n거실이 넓어져서 뛰어놀기 좋아!", "창밖으로 하얀 눈이 펑펑 내려!"] },
+      // 안방 (아래 베란다까지 넓어짐)
+      { x: 17, y: 16, w: 3, h: 2, draw: (p, X, Y) => bigBed(p, X, Y), name: "엄마 아빠 침대", say: ["엄마 아빠 침대는 엄청 커!\n가끔 여기서 같이 자고 싶어.", "베개가 두 개, 아니 세 개!\n내 베개도 있었나?"] },
+      { x: 13, y: 15, w: 2, top: 10, draw: (p, X, Y) => shelf(p, X, Y, 2, 10, [["🕰️", "🖼️"]], "#a8784a"), name: "서랍장", say: ["서랍장 위에 가족사진이 있어!\n내가 아기였을 때 사진이래."] },
+      { x: 11, y: 23, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.box(X + 2, Y - 2, 28, 14, "#c9a77c"); p.ico("🧺", X + 9, Y - 10, 13); }, name: "넓어진 안방 창가", say: ["원래 베란다였던 곳이야.\n햇볕이 잘 들어서 따뜻해."] },
+      // 안방 욕실
+      { x: 19, y: 22, draw: (p, X, Y) => sink(p, X, Y), name: "세면대", say: ["안방 욕실 세면대야.\n아빠 면도기가 있으니 만지면 안 돼!"] },
+      { x: 18, y: 23, draw: (p, X, Y) => toilet(p, X, Y), name: "변기", say: ["안방 욕실 변기야.\n쓰고 나서 뚜껑 닫기!"] },
+    ],
   },
 
   // 새싹 유치원: 칠판 앞에 Sunny 선생님과 Jack 선생님, 책상마다 A반 친구들

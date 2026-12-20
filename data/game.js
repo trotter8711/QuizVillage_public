@@ -208,15 +208,17 @@ const ground = (() => { // 땅은 한 번만 그려 둔다
 
 // 집 안 (그림은 data/rooms.js)
 const FAMILY = [
-  { id: "mom", name: "엄마", room: "home", x: 3, y: 2, look: { hair: "#6a3f2c", cloth: "#f08fa8", pants: "#7d6bb0", long: true, apron: true } },
-  { id: "dad", name: "아빠", room: "home", x: 7, y: 2, look: { hair: "#2f2a33", cloth: "#4f8f78", pants: "#4a5068", slim: true } },
+  { id: "mom", name: "엄마", room: "home", x: 9, y: 7, look: { hair: "#6a3f2c", cloth: "#f08fa8", pants: "#7d6bb0", long: true, apron: true } },
+  { id: "dad", name: "아빠", room: "home", x: 6, y: 20, look: { hair: "#2f2a33", cloth: "#4f8f78", pants: "#4a5068", slim: true } },
 ].map(f => ({ ...f, dir: 0, face: 0 }));
 const PEOPLE = [...NPCS, ...KEEPERS, ...FAMILY, ...FOLK];
 const ROOMS = {};
 for (const [id, d] of Object.entries(ROOM_DEFS)) {
-  const { w, h } = d, r = ROOMS[id] = { id, w, h, solid: new Uint8Array(w * h), things: d.things || [], door: [(w - 1) / 2, h - 1] };
+  const { w, h } = d, r = ROOMS[id] = { id, w, h, solid: new Uint8Array(w * h), things: d.things || [], door: d.door || [(w - 1) / 2, h - 1] };
+  r.enter = d.enter || [r.door[0], r.door[1] - 1, 2]; // 들어왔을 때 서는 곳과 방향
   const mark = (x, y) => { r.solid[y * w + x] = 1; };
   for (let x = 0; x < w; x++) { mark(x, 0); mark(x, 1); }
+  if (d.plan) d.plan.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") mark(x, y); })); // 방 사이 벽
   const [c, g] = mk(w * T, h * T), p = pen(g);
   if (d.paint) d.paint(p); else shell(p, w, h, d.th);
   if (d.wall) d.wall(p); if (d.floor) d.floor(p);
@@ -300,6 +302,7 @@ function lookAt(x, y) {
     if (t.via) { const q = PEOPLE.find(q => q.id === t.via); return { ...person(q, x, y), hy: q.y }; } // 계산대 너머로 말 걸기
     if (t.bed) return { bed: 1, x, y, name: "포근한 침대", act: "잠자기" };
     if (t.pig) return { pig: 1, x, y, name: "돼지저금통", act: "열어보기" };
+    if (t.closet) return { closet: 1, x, y, name: t.name, act: "옷 고르기", hy: t.y };
     if (t.name) return { x, y, name: t.name, act: t.act || "살펴보기", say: t.say, hy: t.y - (t.top ? 1 : 0) };
   }
   return null;
@@ -317,7 +320,7 @@ const cv = $("#cv"), cx = cv.getContext("2d");
 let scale = 4, vw = 0, vh = 0, cam = { x: 0, y: 0 };
 function resize() {
   const d = window.devicePixelRatio || 1, w = innerWidth * d, h = innerHeight * d;
-  const tgt = inRoom() ? Math.max(150, ROOMS[P.map].h * T + 44) : 225; // 큰 방(유치원)은 한눈에 보이게 조금 멀리서
+  const tgt = inRoom() ? Math.max(150, Math.min(225, ROOMS[P.map].h * T + 44)) : 225; // 큰 방(유치원)은 한눈에 보이게 조금 멀리서, 아주 큰 집은 마을처럼 따라다니며
   scale = Math.max(2, (tgt > 150 ? Math.floor : Math.round)(Math.min(h / tgt, w / 180))); vw = Math.ceil(w / scale); vh = Math.ceil(h / scale);
   cv.width = vw; cv.height = vh; cv.style.width = vw * scale / d + "px"; cv.style.height = vh * scale / d + "px"; cx.imageSmoothingEnabled = false;
 }
@@ -403,7 +406,7 @@ function draw() {
     cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0);
     const glow = (x, y, r0, r1, a, col) => { const gr = cx.createRadialGradient(x, y, r0, x, y, r1); gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`); cx.fillStyle = gr; cx.fillRect(0, 0, vw, vh); };
     if (!isNight()) { const k = .35 + .65 * duskK(); /* 저녁이 되자마자 살짝 어둑어둑 */ cx.fillStyle = `rgba(60,30,90,${(.3 * k).toFixed(3)})`; cx.fillRect(0, 0, vw, vh); cx.fillStyle = `rgba(255,120,40,${(.1 * k).toFixed(3)})`; cx.fillRect(0, 0, vw, vh); }
-    else if (P.map === "home") { const lx = room().w * T / 2 - cam.x, ly = 3.5 * T - cam.y, gr = cx.createRadialGradient(lx, ly, 24, lx, ly, 125); gr.addColorStop(0, "rgba(8,10,30,0)"); gr.addColorStop(1, "rgba(8,10,30,.8)"); cx.fillStyle = gr; cx.fillRect(0, 0, vw, vh); glow(lx, ly, 0, 60, .14, "255,210,130"); }
+    else if (P.map === "home") { const [hx, hy] = ROOM_DEFS.home.light, lx = (hx + .5) * T - cam.x, ly = (hy + .5) * T - cam.y, gr = cx.createRadialGradient(lx, ly, 24, lx, ly, 125); gr.addColorStop(0, "rgba(8,10,30,0)"); gr.addColorStop(1, "rgba(8,10,30,.8)"); cx.fillStyle = gr; cx.fillRect(0, 0, vw, vh); glow(lx, ly, 0, 60, .14, "255,210,130"); }
     else { cx.fillStyle = inTown ? "rgba(10,16,52,.58)" : "rgba(8,10,30,.7)"; cx.fillRect(0, 0, vw, vh); if (inTown) { const h = HOUSES[0]; glow((h.door[0] + .5) * T - cam.x, (h.door[1] + .3) * T - cam.y, 4, 64, .5, "255,205,120"); } }
     cx.restore();
   }
@@ -1376,11 +1379,22 @@ function interact() {
       await say("", "쿨쿨… 아, 잘 잤다!\n마을 친구들이 다시 퀴즈를 준비했어!");
     }
   });
+  else if (t.closet) run(closet);
   else if (t.pig) run(async () => {
     const day = new Date().toDateString();
     if (S.gift === day) return say("돼지저금통", "꿀꿀! 오늘 용돈은 벌써 꺼냈어.\n내일 또 만나자!");
     S.gift = day; S.coin += CONFIG.dailyGift; Sound.fx("coin"); hud(); await say("돼지저금통", `꿀꿀! ${ME.call}, 오늘도 와 줬구나!\n오늘의 용돈 ${won(CONFIG.dailyGift)}을 받았다!`);
   });
+}
+async function closet() { // 옷방 붙박이장: 할머니가 사 주신 옷으로 갈아입기
+  if (!S.clothes.length) return say("붙박이장", "옷장 안에 내 옷이 차곡차곡 걸려 있어.\n할머니가 새 옷을 사 주시면 여기서 갈아입을 수 있어!");
+  const list = S.clothes.map(id => OUTFITS.find(o => o.id === id)).filter(Boolean);
+  const opts = [...list.filter(o => o.id !== S.outfit).slice(0, 3).map(o => o.name), ...(S.outfit ? ["원래 옷"] : []), "그만"];
+  const r = await ask("붙박이장", `어떤 옷으로 갈아입을까?\n옷장에 할머니가 사 준 옷이 ${list.length}벌 있어.`, opts), pickd = opts[r];
+  if (pickd === "그만") return;
+  if (pickd === "원래 옷") await fade(() => { S.outfit = null; });
+  else await fade(() => { S.outfit = list.find(o => o.name === pickd).id; });
+  Sound.fx("buy"); save(); await say("", pick(["짜잔! 옷을 갈아입었어.\n거울 앞에서 한 바퀴 빙그르르~", "딱 맞아! 오늘은 이 옷으로 놀러 가자!"]));
 }
 async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 아이템 이야기를 해 준다
   f.dir = (P.dir + 2) % 4;
@@ -1410,7 +1424,7 @@ async function enter(h) {
   if (isNight() && h.id !== "home") return;
   if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 집에 들어갈 수 없어요! 🏃"); }
   Sound.fx("door");
-  const r = ROOMS[h.id]; await fade(() => warp(h.id, r.door[0], r.door[1] - 1, 2));
+  const r = ROOMS[h.id]; await fade(() => warp(h.id, ...r.enter));
 }
 
 // ───────── 퀴즈 ─────────
@@ -1727,7 +1741,7 @@ async function bag() {
     else {
       const x = P.x + DX[P.dir], y = P.y + DY[P.dir];
       if (placed.includes(it.id)) { for (const k in S.placed) if (S.placed[k] === it.id) delete S.placed[k]; }
-      else if (blocked(x, y) || (x === room().door[0] && y >= room().door[1] - 1)) await say("가방", "바로 앞에는 놓을 수 없어.\n빈 바닥을 바라보고 다시 열어 보자!");
+      else if (blocked(x, y) || Math.abs(x - room().door[0]) + Math.abs(y - room().door[1]) <= 1) await say("가방", "바로 앞에는 놓을 수 없어.\n빈 바닥을 바라보고 다시 열어 보자!");
       else { S.placed[x + "," + y] = it.id; P.px = P.x; P.py = P.y; Sound.fx("buy"); toast(`${josa(it.name, "을/를")} 놓았다!`); return true; }
     }
     save();
@@ -1761,7 +1775,8 @@ async function title() {
     S = { ...fresh(), name, look }; break;
   }
   el.classList.add("hide"); showNames(); const first = S.own.length === 0 && S.exp === 0 && S.lv === 1 && !S.gift && !Object.keys(S.stat).length;
-  Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]); const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
+  Sound.set({ music: S.music }); FAMILY.forEach(f => delete S.placed[f.x + "," + f.y]);
+  for (const k in S.placed) { const [x, y] = k.split(",").map(Number), r = ROOMS.home; if (x >= r.w || y >= r.h || r.solid[y * r.w + x] || thingAt(r, x, y) || (x === r.door[0] && y === r.door[1])) delete S.placed[k]; } // 집 구조가 바뀌어도 장난감이 벽에 끼지 않게 const ok = reach[at(S.x, S.y)]; warp("town", ok ? S.x : 6, ok ? S.y : 13, 0);
   if (S.room && Net.ready && Net.room !== S.room) joinRoom(S.room); updateEmoteBtn(); // 지난번 방에 다시 들어간다
   sparks = []; for (let i = 0; i < 6; i++) addSpark();
   ["#hud", "#keys", "#pad"].forEach(s => $(s).classList.remove("hide")); hud(); save(); // 남은 시간은 메뉴에서만 보여요
