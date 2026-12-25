@@ -74,7 +74,7 @@ const NPCS = [
     hi: "갓 구운 빵 냄새 좋지? 빵값 계산 좀 도와주겠니?" },
   { id: "star", name: "별박사", sub: "science", tag: "과학 퀴즈", room: "observatory", x: 5, y: 3, look: { hair: "#5fa8d8", cloth: "#f4f6fa", pants: "#4a5a7a", glasses: true, style: "spiky" },
     hi: "우주는 넓고 궁금한 건 많지! 과학 실험… 아니, 과학 퀴즈 시작해 볼까?" },
-  { id: "Jack", name: "Jack Teacher", sub: "english", tag: "영어 퀴즈", room: "school", x: 14, y: 2, look: { hair: "#241a16", skin: "#b07a52", cloth: "#2c5fb8", pants: "#3a4a6a", tee: "#fff", trim: "#2a1d18", style: "quiff", shoe: "#f4f6fa" },
+  { id: "Jack", name: "Jack Teacher", sub: "english", tag: "영어 퀴즈", room: "school", x: 14, y: 2, face: 1, look: { hair: "#241a16", skin: "#b07a52", cloth: "#2c5fb8", pants: "#3a4a6a", tee: "#fff", trim: "#2a1d18", style: "quiff", shoe: "#f4f6fa" },
     hi: "Hello, {name}! I'm Jack. Let's have fun with English!" },
   { id: "farmer", name: "농부 할머니", sub: "nature", tag: "동물·식물 퀴즈", room: "farm", x: 5, y: 3, look: { hair: "#d8d4d0", cloth: "#7fa858", pants: "#6a5a46", long: true, hat: { sprite: "straw" } },
     hi: "아이고, 우리 강아지 왔네! 동물이랑 채소 이야기 좀 들어 볼래?" },
@@ -303,6 +303,7 @@ function lookAt(x, y) {
     if (t.bed) return { bed: 1, x, y, name: "포근한 침대", act: "잠자기" };
     if (t.pig) return { pig: 1, x, y, name: "돼지저금통", act: "열어보기" };
     if (t.closet) return { closet: 1, x, y, name: t.name, act: "옷 고르기", hy: t.y };
+    if (t.bath) return { bath: 1, x, y, name: t.name, act: "목욕하기", hy: t.y };
     if (t.name) return { x, y, name: t.name, act: t.act || "살펴보기", say: t.say, hy: t.y - (t.top ? 1 : 0) };
   }
   return null;
@@ -380,6 +381,7 @@ function draw() {
     const fr = q.moving ? [1, 0, 2, 0][Math.floor(q.walk * 2.4) % 4] : 0;
     shadow(x, y); cx.drawImage(charSprite(q.look, q.dir, fr), x, y - 6 - HEADROOM - (fr ? 1 : 0));
     if (q.id === "fisher" && q.dir === 3) { cx.fillStyle = "#7a4a34"; for (let i = 0; i < 12; i++) cx.fillRect(x + 12 + i, y + 6 - i, 1, 2); cx.fillStyle = "#fff"; cx.fillRect(x + 24, y - 5, 1, 14 + b); cx.fillStyle = "#e0483e"; cx.fillRect(x + 23, y + 9 + b, 3, 3); }
+    if (q.id === "Jack" && q.dir === 1) teachAtBoard(x, y);
     if (q.sub && P.map !== "title") cx.drawImage(q.rest > tNow ? B_REST : B_READY, x + 2, y - (q.look.hat ? 23 : 20) - b);
   } });
   if (P.map !== "title") {
@@ -387,6 +389,7 @@ function draw() {
       const hop = P.moving ? Math.abs(Math.sin(P.walk * Math.PI)) * 3 : bounce; shadow(Math.round(x), Math.round(y), 9);
       cx.save(); cx.translate(Math.round(x) + 8, Math.round(y - hop) - 3); if (pet.flip) cx.scale(-1, 1); cx.drawImage(iconSprite(it.icon, 18), -9, 0); cx.restore();
     } }); }
+    if (bathAt && P.map === "home") ents.push({ b: bathAt.y + 30, f: () => drawBath(bathAt) }); else
     ents.push({ b: py + 14, f: () => {
       const j = jumpH(), fr = j ? 1 : P.moving ? [1, 0, 2, 0][Math.floor(P.walk * 2.4) % 4] : 0; shadow(Math.round(px), Math.round(py), j > 6 ? 7 : 10);
       cx.drawImage(charSprite(myLook(), P.dir, fr), Math.round(px), Math.round(py) - 6 - HEADROOM - (fr ? 1 : 0) - j);
@@ -416,13 +419,13 @@ function draw() {
     e.classList.toggle("hide", !show); if (show) e.style.transform = `translate(${css(x)}px,${css(y)}px) translate(-50%,-100%)`;
   }
   { const x = 10.5 * T - cam.x, y = 39.4 * T - cam.y, show = P.map === "town" && x > -60 && x < vw + 60 && y > -20 && y < vh + 20; fieldLabel.classList.toggle("hide", !show); if (show) fieldLabel.style.transform = `translate(${css(x)}px,${css(y)}px) translate(-50%,-100%)`; }
-  meLabel.classList.toggle("hide", P.map === "title");
+  meLabel.classList.toggle("hide", P.map === "title" || !!bathAt); // 목욕 중에는 이름표를 숨긴다
   if (P.map !== "title") { const h = S.hat && itemOf(S.hat), up = h && h.sprite ? -HATS[h.sprite].y : 0; meLabel.style.transform = `translate(${css(Math.round(px) + 8 - cam.x)}px,${css(Math.round(py) - 8 - Math.max(0, up) - jumpH() - cam.y)}px) translate(-50%,-100%)`; }
   backBtn.classList.toggle("hide", !(nav && nav.back));
   const t = !busy && P.map !== "title" && target(), hint = $("#hint");
   for (const { q, e } of peopleLabels) { // 집 안 사람들 이름표 (퀴즈 주민은 ? 말풍선 위에)
     const show = q.room === P.map && !(isNight() && !FAMILY.includes(q)) && !(t && t.p === q) && !(q.room === "town" && busy) && !q.hiding && !q.gone; e.classList.toggle("hide", !show);
-    if (show) e.style.transform = `translate(${css((q.folk ? q.px : q.x) * T + 8 - cam.x)}px,${css((q.folk ? q.py : q.y) * T - (q.sub ? 21 : q.icon ? 2 : 8) - (q.look && q.look.hat ? 4 : 0) - cam.y)}px) translate(-50%,-100%)`;
+    if (show) e.style.transform = `translate(${css((q.folk ? q.px : q.x) * T + 8 + (q.id === "Jack" && q.dir === 1 ? 16 : 0) - cam.x)}px,${css((q.folk ? q.py : q.y) * T - (q.sub ? 21 : q.icon ? 2 : 8) - (q.look && q.look.hat ? 4 : 0) - cam.y)}px) translate(-50%,-100%)`;
   }
   const tg = tagLive();
   for (const [id, f] of Object.entries(friends)) {
@@ -1220,6 +1223,16 @@ function netTick(dt) {
   tagTick();
   if (tNow - netT > .5) { netT = tNow; updateEmoteBtn(); }
 }
+// Jack 선생님: 칠판 오른쪽에 오늘 배우는 낱말 그림을 그려 두고 지휘봉으로 콕콕 가리키며 설명한다
+const LESSON = ["🍎", "🐶", "⭐", "🎄", "❄️", "🐱"];
+function teachAtBoard(x, y) {
+  const e = LESSON[Math.floor(tNow / 3) % LESSON.length], ix = x - 27, iy = y - 27;
+  cx.globalAlpha = .92; cx.drawImage(iconSprite(e, 12), ix, iy); cx.globalAlpha = 1;
+  cx.fillStyle = "#f4f6f0"; cx.fillRect(ix, iy + 13, 12, 1); // 분필 밑줄
+  const tap = Math.abs(Math.sin(tNow * 3)), hx = x + 3, hy = y + 4, tx = ix + 6 + Math.round(Math.sin(tNow * .9) * 4), ty = iy + 15 - Math.round(tap * 3), n = 30;
+  for (let i = 0; i <= n; i++) { const px = Math.round(hx + (tx - hx) * i / n), py = Math.round(hy + (ty - hy) * i / n); cx.fillStyle = "#3a2430"; cx.fillRect(px - 1, py, 3, 2); cx.fillStyle = "#c98a55"; cx.fillRect(px, py, 1, 1); }
+  cx.fillStyle = "#fff"; cx.fillRect(tx - 1, ty - 1, 2, 2);
+}
 function emoteBubble(c, x, y) {
   cx.fillStyle = "#3a2430"; cx.fillRect(x - 1, y - 1, 18, 17); cx.fillStyle = "#fff"; cx.fillRect(x, y, 16, 15); cx.fillStyle = "#3a2430"; cx.fillRect(x + 6, y + 15, 4, 2); cx.fillStyle = "#fff"; cx.fillRect(x + 7, y + 15, 2, 1);
   cx.drawImage(iconSprite(c, 12), x + 2, y + 2);
@@ -1380,11 +1393,31 @@ function interact() {
     }
   });
   else if (t.closet) run(closet);
+  else if (t.bath) run(bath);
   else if (t.pig) run(async () => {
     const day = new Date().toDateString();
     if (S.gift === day) return say("돼지저금통", "꿀꿀! 오늘 용돈은 벌써 꺼냈어.\n내일 또 만나자!");
     S.gift = day; S.coin += CONFIG.dailyGift; Sound.fx("coin"); hud(); await say("돼지저금통", `꿀꿀! ${ME.call}, 오늘도 와 줬구나!\n오늘의 용돈 ${won(CONFIG.dailyGift)}을 받았다!`);
   });
+}
+// 욕조: 풍덩 들어가서 몇 초 동안 보글보글 씻고 나온다
+let bathAt = null;
+async function bath() {
+  if (await ask("욕조", "따뜻한 물이 찰랑찰랑~\n목욕할까?", ["풍덩! 씻을래요", "나중에 할래요"]) !== 0) return;
+  const t = room().things.find(t => t.bath);
+  await fade(() => { bathAt = { x: t.x * T + t.w * T / 2 - 8, y: t.y * T + t.h * T / 2 - 4, t: tNow }; });
+  Sound.fx("water");
+  for (let i = 0; i < 4; i++) { await wait(1000); if (i === 1) Sound.fx("water"); }
+  await fade(() => { bathAt = null; });
+  fly("✨", 3); Sound.fx("good");
+  await say("", pick(["뽀득뽀득~ 깨끗해졌다! ✨\n머리부터 발끝까지 반짝반짝!", "아, 개운하다!\n따뜻한 물에 씻으니까 몸이 노곤노곤해~"]));
+}
+function drawBath(b) { // 물 위로 머리만 보이고 거품이 보글보글
+  const sp = charSprite(myLook(), 0, 0), bob = Math.round(Math.sin((tNow - b.t) * 4)), hy = b.y - 6 - HEADROOM + 4 + bob;
+  cx.drawImage(sp, 0, 0, 16, HEADROOM + 13, b.x, hy, 16, HEADROOM + 13);
+  cx.fillStyle = "#bfe3f2"; cx.fillRect(b.x - 6, hy + HEADROOM + 12, 28, 3); cx.fillStyle = "#e0f3fb"; cx.fillRect(b.x - 4, hy + HEADROOM + 12, 24, 1);
+  for (let i = 0; i < 6; i++) { const ph = ((tNow - b.t) * .7 + i / 6) % 1, bx = b.x + 8 + Math.round(Math.sin(i * 2.3 + ph * 6) * 12), by = hy + HEADROOM + 12 - Math.round(ph * 26);
+    cx.globalAlpha = 1 - ph; cx.drawImage(iconSprite("🫧", i % 2 ? 8 : 6), bx, by); cx.globalAlpha = 1; }
 }
 async function closet() { // 옷방 붙박이장: 할머니가 사 주신 옷으로 갈아입기
   if (!S.clothes.length) return say("붙박이장", "옷장 안에 내 옷이 차곡차곡 걸려 있어.\n할머니가 새 옷을 사 주시면 여기서 갈아입을 수 있어!");
@@ -1428,7 +1461,7 @@ async function enter(h) {
 }
 
 // ───────── 퀴즈 ─────────
-function opts4(ans, make) { const s = new Set([ans]); let g = 0; while (s.size < 4 && g++ < 300) { const v = make(); if (v >= 0) s.add(v); } let k = 1; while (s.size < 4) s.add(ans + k++); return [...s]; }
+function opts4(ans, make, max = Infinity) { const s = new Set([ans]); let g = 0; while (s.size < 4 && g++ < 300) { const v = make(); if (v >= 0 && v <= max) s.add(v); } let k = 1; while (s.size < 4) s.add(ans + k++); return [...s]; }
 const near = (a, d) => () => a + pick([-1, 1]) * ri(1, d);
 const GEN = {
   math: [
@@ -1437,17 +1470,19 @@ const GEN = {
       if (t === 1) { const a = ri(3, 9), b = ri(1, a - 1); return [`${a} - ${b} = ?`, opts4(a - b, near(a - b, 3)), `${a}개에서 ${b}개를 빼면 ${a - b}개!`]; }
       if (t === 2) { const n = ri(3, 9), e = pick(["🍎", "🐥", "⭐", "🍓", "🚗"]); return [`모두 몇 개일까?\n${e.repeat(n)}`, opts4(n, near(n, 2)), `하나, 둘, 셋… 모두 ${n}개!`, `그림이 모두 몇 개일까?`]; }
       const a = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 4), m = Math.max(...a); return ["가장 큰 수는 무엇일까?", [m, ...a.filter(x => x !== m)], `${josa(m, "이/가")} 가장 커요!`]; },
-    () => { const t = rnd(4);
-      if (t === 0) { const a = ri(11, 59), b = ri(5, 39); return [`${a} + ${b} = ?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2, -2])), `${a} 더하기 ${josa(b, "은/는")} ${a + b}!`]; }
-      if (t === 1) { const a = ri(21, 90), b = ri(5, a - 5); return [`${a} - ${b} = ?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2, -2])), `${a} 빼기 ${josa(b, "은/는")} ${a - b}!`]; }
-      if (t === 2) { const a = ri(2, 9), b = ri(2, 9); return [`구구단! ${a} × ${b} = ?`, opts4(a * b, () => a * b + pick([-a, a, -b, b, 1, -1])), `${a}씩 ${b}번 더하면 ${a * b}!`]; }
-      const s = ri(1, 9), d = ri(2, 5), q = [0, 1, 2, 3].map(i => s + d * i); return [`규칙을 찾아봐!\n${q.join(", ")}, ?`, opts4(s + d * 4, near(s + d * 4, 4)), `${d}씩 커지고 있어요.`]; },
-    () => { const t = rnd(5);
-      if (t === 0) { const a = ri(12, 49), b = ri(3, 9); return [`${a} × ${b} = ?`, opts4(a * b, () => a * b + pick([-10, 10, -b, b, 20])), `${a} × ${b} = ${a * b}`]; }
-      if (t === 1) { const b = ri(3, 9), q = ri(11, 39); return [`${b * q} ÷ ${b} = ?`, opts4(q, near(q, 5)), `${b} × ${q} = ${b * q}이니까!`]; }
-      if (t === 2) { const a = ri(2, 20), b = ri(2, 9), c = ri(2, 9); return [`${a} + ${b} × ${c} = ?`, opts4(a + b * c, () => pick([(a + b) * c, a + b * c + ri(1, 9), a + b * c - ri(1, 9)])), "곱셈을 덧셈보다 먼저 계산해요!"]; }
-      if (t === 3) { const a = ri(3, 12), b = ri(3, 12); return [`가로 ${a}cm, 세로 ${b}cm인\n직사각형의 넓이는 몇 ㎠일까?`, opts4(a * b, () => pick([2 * (a + b), a * b + a, a * b - b, a + b])), `가로 × 세로 = ${a * b}㎠`]; }
-      const p = pick([10, 20, 25, 50]), n = ri(1, 9) * 100; return [`${n}의 ${p}%는 얼마일까?`, opts4(n * p / 100, () => n * p / 100 + pick([-10, 10, 20, -20, 5, 50])), `${n} × ${p} ÷ 100 = ${n * p / 100}`]; },
+    () => { const t = rnd(4); // 두 자릿수 더하기·빼기 (받아올림·받아내림 없이)
+      if (t === 0) { let a, b; do { a = ri(11, 68); b = ri(11, 30); } while (a % 10 + b % 10 > 9 || a + b > 99); return [`${a} + ${b} = ?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2, -2]), 99), `${a} 더하기 ${josa(b, "은/는")} ${a + b}!`, null, addHint(a, b)]; }
+      if (t === 1) { let a, b; do { a = ri(25, 99); b = ri(11, a - 10); } while (a % 10 < b % 10); return [`${a} - ${b} = ?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2, -2]), 99), `${a} 빼기 ${josa(b, "은/는")} ${a - b}!`, null, subHint(a, b)]; }
+      if (t === 2) { const a = ri(11, 89), b = ri(2, 9), up = rnd(2); if (up && a + b <= 99) return [`${a} + ${b} = ?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2]), 99), `${a} 더하기 ${josa(b, "은/는")} ${a + b}!`, null, addHint(a, b)];
+        const c = Math.max(a, 20); return [`${c} - ${b} = ?`, opts4(c - b, () => c - b + pick([-10, 10, -1, 1, 2]), 99), `${c} 빼기 ${josa(b, "은/는")} ${c - b}!`, null, subHint(c, b)]; }
+      const s = ri(1, 9), d = pick([2, 5, 10]), q = [0, 1, 2, 3].map(i => s + d * i); return [`규칙을 찾아봐!\n${q.join(", ")}, ?`, opts4(s + d * 4, near(s + d * 4, 4)), `${d}씩 커지고 있어요.`]; },
+    () => { const t = rnd(4); // 두 자릿수 더하기·빼기 (받아올림·받아내림, 빈칸, 이야기 문제) — 이보다 어렵게는 내지 않는다
+      if (t === 0) { let a, b; do { a = ri(15, 69); b = ri(12, 39); } while (a % 10 + b % 10 < 10 || a + b > 99); return [`${a} + ${b} = ?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2, -2]), 99), `${a} 더하기 ${josa(b, "은/는")} ${a + b}!`, null, addHint(a, b)]; }
+      if (t === 1) { let a, b; do { a = ri(31, 95); b = ri(12, a - 10); } while (a % 10 >= b % 10); return [`${a} - ${b} = ?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2, -2]), 99), `${a} 빼기 ${josa(b, "은/는")} ${a - b}!`, null, subHint(a, b)]; }
+      if (t === 2) { const a = ri(12, 59), b = ri(11, 99 - a), c = a + b, h = subHint(c, a); return [`${a} + ? = ${c}`, opts4(b, () => b + pick([-10, 10, -1, 1, 2, -2]), 99), `${c} - ${a} = ${b}이니까 빈칸은 ${b}!`, `${a} 더하기 몇은 ${c}일까?`, [`💡 빈칸은 ${c}에서 ${josa(a, "을/를")} 빼면 나와요!\n` + h[0].replace("💡 ", ""), `빈칸은 ${c}에서 ${josa(a, "을/를")} 빼면 나와요. ` + h[1]]]; }
+      const [e, n] = pick([["🍬", "사탕"], ["🍓", "딸기"], ["🍪", "쿠키"], ["🌰", "밤"], ["⭐", "스티커"]]);
+      if (rnd(2)) { const a = ri(21, 60), b = ri(12, Math.min(39, 99 - a)); return [`${e} ${n} ${a}개가 있었는데\n${b}개를 더 받았어. 모두 몇 개일까?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2]), 99), `${a} + ${b} = ${a + b}개!`, null, addHint(a, b)]; }
+      const a = ri(31, 90), b = ri(12, a - 10); return [`${e} ${n} ${a}개 중에서\n${b}개를 먹었어. 남은 건 몇 개일까?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2]), 99), `${a} - ${b} = ${a - b}개!`, null, subHint(a, b)]; },
   ],
   money: [
     () => { const t = rnd(2);
@@ -1463,8 +1498,23 @@ const GEN = {
       const n = ri(3, 8), p = ri(3, 15) * 100; return [`똑같은 쿠키 ${n}개의 값이 ${won(n * p)}이래.\n쿠키 한 개는 얼마일까?`, opts4(p, () => p + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `${won(n * p)} ÷ ${n} = ${won(p)}`]; },
   ],
 };
+// 두 자릿수 힌트: 10묶음(🔟)과 낱개로 나눠서 생각하게 한다. 정답은 바로 알려 주지 않는다
+const TEN = n => n ? "🔟".repeat(n) : "", split = n => [Math.floor(n / 10), n % 10];
+const look10 = n => { const [t, o] = split(n); return t ? `${n} → ${TEN(t)} + ${o}` : `${n} → 낱개 ${o}`; };
+function addHint(a, b) {
+  const [ta, oa] = split(a), [tb, ob] = split(b), T10 = (ta + tb) * 10, O = oa + ob;
+  return [`💡 10묶음과 낱개로 나눠서 더해 보자!\n${look10(a)},  ${look10(b)}\n10묶음끼리 ${ta * 10} + ${tb * 10} = ${T10},  낱개끼리 ${oa} + ${ob} = ${O}\n${O >= 10 ? "낱개 10개는 10묶음 1개가 돼요! " : ""}${T10} + ${O} = ?`,
+    `십 묶음과 낱개로 나눠서 더해 보자. ${josa(a, "은/는")} 십 묶음 ${ta}개와 낱개 ${oa}개, ${josa(b, "은/는")} ${tb ? `십 묶음 ${tb}개와 ` : ""}낱개 ${ob}개야. 십 묶음끼리 더하면 ${T10}, 낱개끼리 더하면 ${O}. ${O >= 10 ? "낱개가 열 개가 넘으면 십 묶음이 하나 더 생겨요. " : ""}이제 ${T10} 더하기 ${josa(O, "은/는")} 얼마일까?`];
+}
+function subHint(a, b) {
+  const [ta, oa] = split(a), [tb, ob] = split(b);
+  if (oa >= ob) return [`💡 10묶음과 낱개로 나눠서 빼 보자!\n${look10(a)},  빼는 수 ${look10(b)}\n10묶음끼리 ${ta * 10} - ${tb * 10} = ${(ta - tb) * 10},  낱개끼리 ${oa} - ${ob} = ${oa - ob}\n${(ta - tb) * 10} + ${oa - ob} = ?`,
+    `십 묶음과 낱개로 나눠서 빼 보자. 십 묶음끼리 빼면 ${(ta - tb) * 10}, 낱개끼리 빼면 ${oa - ob}. 이제 둘을 합치면 얼마일까?`];
+  return [`💡 낱개 ${oa}에서 ${josa(ob, "을/를")} 뺄 수 없지? 10묶음 하나를 풀어 낱개 10개로 바꾸자!\n${a} → ${TEN(ta - 1)} + ${oa + 10}\n10묶음끼리 ${(ta - 1) * 10} - ${tb * 10} = ${(ta - 1 - tb) * 10},  낱개끼리 ${oa + 10} - ${ob} = ${oa + 10 - ob}\n${(ta - 1 - tb) * 10} + ${oa + 10 - ob} = ?`,
+    `낱개 ${oa}에서 ${josa(ob, "을/를")} 뺄 수 없지? 십 묶음 하나를 풀어서 낱개 열 개로 바꾸자. 그러면 ${josa(a, "은/는")} 십 묶음 ${ta - 1}개와 낱개 ${oa + 10}개가 돼. 십 묶음끼리 빼면 ${(ta - 1 - tb) * 10}, 낱개끼리 빼면 ${oa + 10 - ob}. 이제 둘을 합치면 얼마일까?`];
+}
 function nextQuiz(sub, lv, asked) {
-  if (GEN[sub]) { let q, g = 0; do { q = GEN[sub][lv](); } while (asked.has(q[0]) && g++ < 30); asked.add(q[0]); return { q: q[0], a: q[1].map(String), ex: q[2], voice: q[3], done() { } }; }
+  if (GEN[sub]) { let q, g = 0; do { q = GEN[sub][lv](); } while (asked.has(q[0]) && g++ < 30); asked.add(q[0]); return { q: q[0], a: q[1].map(String), ex: q[2], voice: q[3], hint: q[4], done() { } }; }
   const list = QUIZZES[sub][lv], key = sub + lv; let used = S.used[key] || [];
   let pool = list.map((_, i) => i).filter(i => !used.includes(i) && !asked.has(lv + ":" + i));
   if (!pool.length) { used = S.used[key] = []; pool = list.map((_, i) => i).filter(i => !asked.has(lv + ":" + i)); }
@@ -1533,7 +1583,8 @@ async function quizOne(n, k, asked) {
       feedback(fb, L.good(won_), q.ex); hud(); const quit = await pressNext(k, L); curQ = null; await levelUp(); return { won: won_, quit };
     }
     Sound.fx("bad"); btns[c].classList.add("no"); btns[c].disabled = true; S.combo = 0; hud();
-    if (tr === 0 && q.a.length > 2) feedback(fb, L.oops, L.retry);
+    if (tr === 0 && q.a.length > 2) { // 두 자릿수 문제는 틀리면 10묶음과 낱개로 생각하는 힌트를 주고 읽어 준다
+      if (q.hint) { feedback(fb, L.oops, q.hint[0]); fb.lastChild.classList.add("hint"); curQ = q.hint[1]; Sound.speak(curQ, false); } else feedback(fb, L.oops, L.retry); }
     else { btns.forEach((b, i) => { b.disabled = true; if (order[i] === 0) b.classList.add("ok"); }); feedback(fb, L.reveal, q.ex + L.later); break; }
   }
   const quit = await pressNext(k, L); curQ = null; return { won: 0, quit };
