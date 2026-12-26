@@ -1462,6 +1462,7 @@ async function enter(h) {
 
 // ───────── 퀴즈 ─────────
 function opts4(ans, make, max = Infinity) { const s = new Set([ans]); let g = 0; while (s.size < 4 && g++ < 300) { const v = make(); if (v >= 0 && v <= max) s.add(v); } let k = 1; while (s.size < 4) s.add(ans + k++); return [...s]; }
+const pos = f => () => { const v = f(); return v > 0 ? v : -1; }; // 0원·0개 같은 보기는 빼고 다시 고른다
 const near = (a, d) => () => a + pick([-1, 1]) * ri(1, d);
 const GEN = {
   math: [
@@ -1484,18 +1485,21 @@ const GEN = {
       if (rnd(2)) { const a = ri(21, 60), b = ri(12, Math.min(39, 99 - a)); return [`${e} ${n} ${a}개가 있었는데\n${b}개를 더 받았어. 모두 몇 개일까?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2]), 99), `${a} + ${b} = ${a + b}개!`, null, addHint(a, b)]; }
       const a = ri(31, 90), b = ri(12, a - 10); return [`${e} ${n} ${a}개 중에서\n${b}개를 먹었어. 남은 건 몇 개일까?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2]), 99), `${a} - ${b} = ${a - b}개!`, null, subHint(a, b)]; },
   ],
-  money: [
+  money: [ // 물건값: 수학 퀴즈처럼 두 자릿수 더하기·빼기 정도까지만 (곱셈·나눗셈·할인은 내지 않는다)
     () => { const t = rnd(2);
-      if (t === 0) { const n = ri(2, 6); return [`100원짜리 동전이 ${n}개 있어.\n모두 얼마일까?`, opts4(n * 100, () => n * 100 + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `100원이 ${n}개면 ${won(n * 100)}!`]; }
-      const a = ri(1, 4), b = ri(1, 4); return [`🍪 쿠키 ${a}개랑 🍩 도넛 ${b}개를 샀어.\n빵은 모두 몇 개일까?`, opts4(a + b, near(a + b, 2)).filter(v => v > 0).map(v => v + "개"), `${a}개 더하기 ${b}개는 ${a + b}개!`]; },
-    () => { const t = rnd(3), it = pick(["🥐 크루아상", "🍩 도넛", "🍞 식빵", "🧁 컵케이크"]);
-      if (t === 0) { const p = ri(2, 9) * 100; return [`${it} 값은 ${won(p)}이야.\n1,000원을 내면 거스름돈은 얼마일까?`, opts4(1000 - p, () => 1000 - p + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `1,000원 - ${won(p)} = ${won(1000 - p)}`]; }
-      if (t === 1) { const a = ri(2, 9) * 100, b = ri(2, 9) * 100; return [`${won(a)}짜리 쿠키와 ${won(b)}짜리 우유를 사면\n모두 얼마일까?`, opts4(a + b, () => a + b + pick([-200, -100, 100, 200])).map(won), `${won(a)} + ${won(b)} = ${won(a + b)}`]; }
-      const p = ri(1, 5) * 100, n = ri(2, 5); return [`${it}이 하나에 ${won(p)}이야.\n${n}개를 사면 얼마일까?`, opts4(p * n, () => p * n + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `${won(p)} × ${n} = ${won(p * n)}`]; },
-    () => { const t = rnd(3);
-      if (t === 0) { const p = ri(5, 19) * 100, n = ri(3, 6), pay = 20000; return [`${won(p)}짜리 빵을 ${n}개 사고 ${won(pay)}을 냈어.\n거스름돈은 얼마일까?`, opts4(pay - p * n, () => pay - p * n + pick([-1000, 1000, -500, 500, 100])).map(won), `${won(pay)} - ${won(p * n)} = ${won(pay - p * n)}`]; }
-      if (t === 1) { const p = ri(2, 9) * 1000, d = pick([10, 20, 30, 50]), a = p * (100 - d) / 100; return [`${won(p)}짜리 케이크를 ${d}% 할인해서 판대!\n얼마를 내면 될까?`, opts4(a, () => a + pick([-500, 500, 1000, -100, 100])).filter(v => v > 0).map(won), `${won(p * d / 100)}을 깎아 줘서 ${won(a)}!`]; }
-      const n = ri(3, 8), p = ri(3, 15) * 100; return [`똑같은 쿠키 ${n}개의 값이 ${won(n * p)}이래.\n쿠키 한 개는 얼마일까?`, opts4(p, () => p + pick([-200, -100, 100, 200])).filter(v => v > 0).map(won), `${won(n * p)} ÷ ${n} = ${won(p)}`]; },
+      if (t === 0) { const n = ri(2, 6); return [`100원짜리 동전이 ${n}개 있어.\n모두 얼마일까?`, opts4(n * 100, pos(() => n * 100 + pick([-200, -100, 100, 200]))).map(won), `100원이 ${n}개면 ${won(n * 100)}!`]; }
+      const a = ri(1, 4), b = ri(1, 4); return [`🍪 쿠키 ${a}개랑 🍩 도넛 ${b}개를 샀어.\n빵은 모두 몇 개일까?`, opts4(a + b, pos(near(a + b, 2))).map(v => v + "개"), `${a}개 더하기 ${b}개는 ${a + b}개!`]; },
+    () => { const t = rnd(4), it = pick(["🥐 크루아상", "🍩 도넛", "🍞 식빵", "🧁 컵케이크"]); // 백 원 단위, 동전 세기
+      if (t === 0) { const p = ri(2, 9) * 100; return [`${it} 값은 ${won(p)}이야.\n1,000원을 내면 거스름돈은 얼마일까?`, opts4(1000 - p, pos(() => 1000 - p + pick([-200, -100, 100, 200]))).map(won), `1,000원 - ${won(p)} = ${won(1000 - p)}`, null, coinHint100(1000, p, "-")]; }
+      if (t === 1) { let a, b; do { a = ri(1, 6) * 100; b = ri(1, 5) * 100; } while (a + b > 900); return [`${won(a)}짜리 쿠키와 ${won(b)}짜리 우유를 사면\n모두 얼마일까?`, opts4(a + b, pos(() => a + b + pick([-200, -100, 100, 200]))).map(won), `${won(a)} + ${won(b)} = ${won(a + b)}`, null, coinHint100(a, b, "+")]; }
+      if (t === 2) { const h = ri(1, 5), d = ri(1, 9); return [`🪙 100원 동전 ${h}개와\n10원 동전 ${d}개가 있어. 모두 얼마일까?`, opts4(h * 100 + d * 10, pos(() => pick([h * 10 + d, d * 100 + h * 10, h * 100 + d, (h + 1) * 100 + d * 10, h * 100 + (d - 1) * 10]))).map(won), `100원 ${h}개는 ${won(h * 100)}, 10원 ${d}개는 ${won(d * 10)}. 합치면 ${won(h * 100 + d * 10)}!`]; }
+      const a = ri(12, 30), b = ri(2, 9); return [`🥖 빵이 ${a}개 있었는데\n${b}개가 팔렸어. 남은 빵은 몇 개일까?`, opts4(a - b, pos(() => a - b + pick([-10, 10, -1, 1, 2])), 99).map(v => v + "개"), `${a} - ${b} = ${a - b}개!`, null, subHint(a, b)]; },
+    () => { const t = rnd(4), it = pick(["🍬 사탕", "🍭 막대사탕", "🍪 쿠키", "🧃 주스"]); // 십 원 단위 두 자릿수 계산 (받아올림·받아내림)
+      if (t === 0) { let a, b; do { a = ri(12, 59) * 10; b = ri(11, 39) * 10; } while (a + b > 990); return [`${won(a)}짜리 ${josa(it.split(" ")[1], "과/와")}\n${won(b)}짜리 우유를 사면 모두 얼마일까?`, opts4(a + b, pos(() => a + b + pick([-100, 100, -10, 10, 20]))).map(won), `${won(a)} + ${won(b)} = ${won(a + b)}`, null, coinHint(a, b, "+")]; }
+      if (t === 1) { const p = ri(12, 48) * 10; return [`500원 동전 하나로\n${won(p)}짜리 ${josa(it, "을/를")} 샀어. 거스름돈은 얼마일까?`, opts4(500 - p, pos(() => 500 - p + pick([-100, 100, -10, 10, 20]))).map(won), `500원 - ${won(p)} = ${won(500 - p)}`, null, coinHint(500, p, "-")]; }
+      if (t === 2) { const a = ri(45, 99) * 10, b = ri(12, a / 10 - 10) * 10; return [`${won(a)}이 있었는데\n${won(b)}짜리 케이크를 샀어. 남은 돈은 얼마일까?`, opts4(a - b, pos(() => a - b + pick([-100, 100, -10, 10, 20]))).map(won), `${won(a)} - ${won(b)} = ${won(a - b)}`, null, coinHint(a, b, "-")]; }
+      if (rnd(2)) { const a = ri(25, 70), b = ri(12, Math.min(29, 99 - a)); return [`🥐 아침에 빵 ${a}개를 굽고\n점심에 ${b}개를 더 구웠어. 모두 몇 개일까?`, opts4(a + b, () => a + b + pick([-10, 10, -1, 1, 2]), 99).map(v => v + "개"), `${a} + ${b} = ${a + b}개!`, null, addHint(a, b)]; }
+      const a = ri(31, 90), b = ri(12, a - 10); return [`🍩 도넛 ${a}개 중에서\n${b}개가 팔렸어. 남은 도넛은 몇 개일까?`, opts4(a - b, () => a - b + pick([-10, 10, -1, 1, 2]), 99).map(v => v + "개"), `${a} - ${b} = ${a - b}개!`, null, subHint(a, b)]; },
   ],
 };
 // 두 자릿수 힌트: 10묶음(🔟)과 낱개로 나눠서 생각하게 한다. 정답은 바로 알려 주지 않는다
@@ -1512,6 +1516,23 @@ function subHint(a, b) {
     `십 묶음과 낱개로 나눠서 빼 보자. 십 묶음끼리 빼면 ${(ta - tb) * 10}, 낱개끼리 빼면 ${oa - ob}. 이제 둘을 합치면 얼마일까?`];
   return [`💡 낱개 ${oa}에서 ${josa(ob, "을/를")} 뺄 수 없지? 10묶음 하나를 풀어 낱개 10개로 바꾸자!\n${a} → ${TEN(ta - 1)} + ${oa + 10}\n10묶음끼리 ${(ta - 1) * 10} - ${tb * 10} = ${(ta - 1 - tb) * 10},  낱개끼리 ${oa + 10} - ${ob} = ${oa + 10 - ob}\n${(ta - 1 - tb) * 10} + ${oa + 10 - ob} = ?`,
     `낱개 ${oa}에서 ${josa(ob, "을/를")} 뺄 수 없지? 십 묶음 하나를 풀어서 낱개 열 개로 바꾸자. 그러면 ${josa(a, "은/는")} 십 묶음 ${ta - 1}개와 낱개 ${oa + 10}개가 돼. 십 묶음끼리 빼면 ${(ta - 1 - tb) * 10}, 낱개끼리 빼면 ${oa + 10 - ob}. 이제 둘을 합치면 얼마일까?`];
+}
+// 돈 문제 힌트: 100원 동전과 10원 동전으로 나눠 생각한다 (10묶음·낱개와 같은 생각)
+const COIN = n => "🪙".repeat(n);
+function coinHint(a, b, op) {
+  const [ha, da] = [Math.floor(a / 100), a % 100 / 10], [hb, db] = [Math.floor(b / 100), b % 100 / 10], one = (n, h, d) => `${won(n)} → 100원 ${h}개 + 10원 ${d}개`;
+  if (op === "+") { const H = ha + hb, D = da + db;
+    return [`💡 100원 동전과 10원 동전으로 나눠서 더해 보자!\n${one(a, ha, da)},  ${one(b, hb, db)}\n100원끼리 ${H}개 = ${won(H * 100)},  10원끼리 ${D}개 = ${won(D * 10)}\n${D >= 10 ? "10원 동전 10개는 100원 동전 1개로 바꿀 수 있어요! " : ""}${won(H * 100)} + ${won(D * 10)} = ?`,
+      `백 원 동전과 십 원 동전으로 나눠서 더해 보자. 백 원 동전은 모두 ${H}개라서 ${H * 100}원, 십 원 동전은 모두 ${D}개라서 ${D * 10}원. ${D >= 10 ? "십 원 동전 열 개는 백 원 동전 한 개로 바꿀 수 있어요. " : ""}이제 둘을 합치면 얼마일까?`]; }
+  if (da >= db) return [`💡 100원 동전과 10원 동전으로 나눠서 빼 보자!\n${one(a, ha, da)},  빼는 돈 ${one(b, hb, db)}\n100원끼리 ${ha} - ${hb} = ${ha - hb}개,  10원끼리 ${da} - ${db} = ${da - db}개\n${won((ha - hb) * 100)} + ${won((da - db) * 10)} = ?`,
+    `백 원 동전과 십 원 동전으로 나눠서 빼 보자. 백 원 동전은 ${ha - hb}개, 십 원 동전은 ${da - db}개가 남아. 모두 얼마일까?`];
+  return [`💡 10원 동전 ${da}개에서 ${db}개를 뺄 수 없지? 100원 동전 하나를 10원 동전 10개로 바꾸자!\n${won(a)} → 100원 ${ha - 1}개 + 10원 ${da + 10}개\n100원끼리 ${ha - 1} - ${hb} = ${ha - 1 - hb}개,  10원끼리 ${da + 10} - ${db} = ${da + 10 - db}개\n${won((ha - 1 - hb) * 100)} + ${won((da + 10 - db) * 10)} = ?`,
+    `십 원 동전 ${da}개에서 ${db}개를 뺄 수 없지? 백 원 동전 하나를 십 원 동전 열 개로 바꾸자. 그러면 백 원 동전은 ${ha - 1 - hb}개, 십 원 동전은 ${da + 10 - db}개가 남아. 모두 얼마일까?`];
+}
+function coinHint100(a, b, op) { // 백 원 단위: 100원 동전 개수로 생각하기
+  const x = a / 100, y = b / 100, r = op === "+" ? x + y : x - y;
+  return [`💡 100원 동전으로 생각해 보자!\n${won(a)} → ${COIN(x)} ${x}개,  ${won(b)} → ${COIN(y)} ${y}개\n동전 ${x}개 ${op === "+" ? "더하기" : "빼기"} ${y}개는 몇 개일까? 그만큼 100원이야!`,
+    `백 원 동전으로 생각해 보자. ${a}원은 백 원 동전 ${x}개, ${b}원은 백 원 동전 ${y}개야. 동전 ${x}개 ${op === "+" ? "더하기" : "빼기"} ${y}개는 몇 개일까?`];
 }
 function nextQuiz(sub, lv, asked) {
   if (GEN[sub]) { let q, g = 0; do { q = GEN[sub][lv](); } while (asked.has(q[0]) && g++ < 30); asked.add(q[0]); return { q: q[0], a: q[1].map(String), ex: q[2], voice: q[3], hint: q[4], done() { } }; }
