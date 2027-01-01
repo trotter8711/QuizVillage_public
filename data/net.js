@@ -13,6 +13,8 @@ const ONLINE_URL = "https://quizvillage-cde7e-default-rtdb.asia-southeast1.fireb
 
 const Net = (() => {
   let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {};
+  const pending = new Set(); // 아직 끝나지 않은 보내기 (방에서 나간 뒤에 도착하면 다시 지운다)
+  const track = pr => { pending.add(pr); pr.finally(() => pending.delete(pr)).catch(() => { }); return pr; };
   const players = {}; // id → { d: 받은 데이터, seen: 마지막으로 소식이 온 시각 }
   const url = p => `${base}/rooms/${room}/${p}.json`;
   function apply(path, data, merge) {
@@ -55,14 +57,17 @@ const Net = (() => {
     const j = JSON.stringify(s), now = Date.now(); if (!force && j === last && now - lastT < 2000) return; // 그대로면 2초마다 "나 여기 있어요"만
     last = j; lastT = now; sending = true;
     try {
-      const t0 = Date.now(), r = await fetch(url("players/" + pid), { method: "PUT", body: JSON.stringify({ ...s, t: { ".sv": "timestamp" } }) }); status = r.ok ? "on" : "error";
+      const t0 = Date.now(), r = await track(fetch(url("players/" + pid), { method: "PUT", body: JSON.stringify({ ...s, t: { ".sv": "timestamp" } }) })); status = r.ok ? "on" : "error";
       if (r.ok) { const back = await r.json(), t1 = Date.now(); if (back && typeof back.t === "number" && t1 - t0 < 3000) offset = back.t - (t0 + t1) / 2; } // 서버 시계와 내 시계 차이
     }
     catch (e) { status = "error"; } finally { sending = false; }
   }
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
-    if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); fetch(url("stats/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { }
+    if (room && base) {
+      const urls = [url("players/" + pid), url("stats/" + pid)], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
+      del(); if (pending.size) Promise.allSettled([...pending]).then(del); // 나가는 순간 보내던 것이 늦게 도착해도 지운다
+    }
     room = ""; status = "off"; tag = null; letters = {}; stats = {}; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
@@ -88,7 +93,7 @@ const Net = (() => {
       try { const r = await fetch(`${base}/rooms/${room}/tag.json`, { method: body ? "PUT" : "DELETE", body: body ? JSON.stringify(body) : undefined }); if (r.ok) { tag = body ? await r.json() : null; } return r.ok; } catch (e) { return false; }
     },
     get stats() { return stats; },
-    async setStats(v) { if (!room) return false; try { const r = await fetch(url("stats/" + pid), { method: "PUT", body: JSON.stringify({ ...v, t: { ".sv": "timestamp" } }) }); if (r.ok) stats[pid] = v; return r.ok; } catch (e) { return false; } },
+    async setStats(v) { if (!room) return false; try { const r = await track(fetch(url("stats/" + pid), { method: "PUT", body: JSON.stringify({ ...v, t: { ".sv": "timestamp" } }) })); if (r.ok) stats[pid] = v; return r.ok; } catch (e) { return false; } },
     // 편지함: 오래된 편지부터
     get letters() { return Object.entries(letters).filter(([, v]) => v && typeof v.c === "string").map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.t || 0) - (b.t || 0)); },
     async sendLetter(v) {
