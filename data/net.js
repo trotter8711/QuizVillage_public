@@ -6,23 +6,30 @@
 //  데이터 모양: /rooms/{방 코드}/players/{기기마다 다른 id} = { n 이름, m 장소, x, y, d 방향, w 걷는 중, lk 모습, pt 펫, j 점프 횟수, e 이모티콘,
 //                                                          c 채팅, ci 채팅 번호, tr 술래잡기 판 번호, tc 잡은 수, t 시각 }
 //              /rooms/{방 코드}/tag = { it 술래 id, s 시작 시각, d 몇 초, at 술래가 바뀐 시각 }  (같이 술래잡기)
+//              /rooms/{방 코드}/stats/{기기 id} = { n 이름, lv 레벨, qc 퀴즈 맞힌 수, cn 가진 돈, t 시각 }  (마을 게시판 순위)
 //              /rooms/{방 코드}/letters/{편지 id} = { n 보낸 사람, c 내용, s 스티커, p 보낸 기기 id, t 시각 }  (하늘이 방 편지함)
 // ───────────────────────────────────────────────
 const ONLINE_URL = "https://quizvillage-cde7e-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const Net = (() => {
-  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {};
+  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {};
   const players = {}; // id → { d: 받은 데이터, seen: 마지막으로 소식이 온 시각 }
   const url = p => `${base}/rooms/${room}/${p}.json`;
   function apply(path, data, merge) {
     const all = path.split("/").filter(Boolean);
     if (!all.length) { // 방 전체: 처음 들어왔을 때
       if (merge) { for (const k in data || {}) apply("/" + k, data[k], true); return; }
-      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; return applyPlayers([], data && data.players, false, true);
+      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; stats = { ...(data && data.stats || {}) }; return applyPlayers([], data && data.players, false, true);
     }
     if (all[0] === "tag") { // 술래잡기 판
       if (all.length === 1) tag = data ? (merge && tag ? { ...tag, ...data } : data) : null;
       else { tag = tag || {}; tag[all[1]] = data; }
+      return;
+    }
+    if (all[0] === "stats") { // 게시판 기록
+      if (all.length === 1) { if (!merge) stats = {}; for (const [k, v] of Object.entries(data || {})) if (v) stats[k] = v; else delete stats[k]; }
+      else if (all.length === 2) { if (data) stats[all[1]] = merge && stats[all[1]] ? { ...stats[all[1]], ...data } : data; else delete stats[all[1]]; }
+      else { const o = stats[all[1]] || (stats[all[1]] = {}); o[all[2]] = data; }
       return;
     }
     if (all[0] === "letters") { // 편지함
@@ -55,8 +62,8 @@ const Net = (() => {
   }
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
-    if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { }
-    room = ""; status = "off"; tag = null; letters = {}; for (const k in players) delete players[k];
+    if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); fetch(url("stats/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { }
+    room = ""; status = "off"; tag = null; letters = {}; stats = {}; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
     stop(); base = b.replace(/\/+$/, ""); room = r; pid = id; getState = fn; status = "connecting"; last = "";
@@ -68,7 +75,7 @@ const Net = (() => {
     es.onerror = () => { status = "error"; }; // EventSource 는 저절로 다시 연결해요
     timer = setInterval(push, 200); push(true);
   }
-  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
+  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); fetch(url("stats/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
   addEventListener("pageshow", e => { if (e.persisted && room) push(true); });
   return {
     get ready() { return !!ONLINE_URL; }, get room() { return room; }, get status() { return status; },
@@ -80,6 +87,8 @@ const Net = (() => {
       if (!room) return false; const body = v && Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === true ? { ".sv": "timestamp" } : x]));
       try { const r = await fetch(`${base}/rooms/${room}/tag.json`, { method: body ? "PUT" : "DELETE", body: body ? JSON.stringify(body) : undefined }); if (r.ok) { tag = body ? await r.json() : null; } return r.ok; } catch (e) { return false; }
     },
+    get stats() { return stats; },
+    async setStats(v) { if (!room) return false; try { const r = await fetch(url("stats/" + pid), { method: "PUT", body: JSON.stringify({ ...v, t: { ".sv": "timestamp" } }) }); if (r.ok) stats[pid] = v; return r.ok; } catch (e) { return false; } },
     // 편지함: 오래된 편지부터
     get letters() { return Object.entries(letters).filter(([, v]) => v && typeof v.c === "string").map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.t || 0) - (b.t || 0)); },
     async sendLetter(v) {
