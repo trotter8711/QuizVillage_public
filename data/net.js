@@ -55,7 +55,7 @@ const Net = (() => {
   }
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
-    if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }); } catch (e) { }
+    if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { }
     room = ""; status = "off"; tag = null; letters = {}; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
@@ -68,7 +68,7 @@ const Net = (() => {
     es.onerror = () => { status = "error"; }; // EventSource 는 저절로 다시 연결해요
     timer = setInterval(push, 200); push(true);
   }
-  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }); } catch (e) { } });
+  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
   addEventListener("pageshow", e => { if (e.persisted && room) push(true); });
   return {
     get ready() { return !!ONLINE_URL; }, get room() { return room; }, get status() { return status; },

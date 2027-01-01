@@ -1303,6 +1303,7 @@ function cleanLetter(t) {
 }
 async function letterBox() {
   if (!Net.room) return say("💌 편지함", "같이 놀기에서 방 코드로 들어가면\n가족과 친구가 여기에 편지를 남길 수 있어요!", "메뉴 → 👫 같이 놀기에서 방 코드를 넣어 보세요.\n같은 방 코드로 들어온 사람은 모두 편지를 읽을 수 있어요.");
+  if (!await netReady()) return say("💌 편지함", NET_HELP());
   for (;;) {
     const L = Net.letters, nNew = unreadLetters().length;
     const r = await ask("💌 편지함", L.length ? `${Net.room} 방 편지함에 편지가 ${L.length}통 있어요.${nNew ? `\n읽지 않은 편지가 ${nNew}통 있어요! 💌` : ""}` : `${Net.room} 방 편지함이 비어 있어요.\n첫 편지를 써 볼까요?`, ["📖 편지 읽기", "✏️ 편지 쓰기", "닫기"]);
@@ -1364,7 +1365,7 @@ function writeLetter() {
       if (sending) return; sending = true; send.textContent = "보내는 중…";
       const ok = await Net.sendLetter({ n: ME.name.slice(0, 12), c, s: stk });
       sending = false; send.textContent = "💌 보내기";
-      if (!ok) { Sound.fx("bad"); p.querySelector(".foot").textContent = "편지를 보내지 못했어요. 인터넷 연결을 확인해 주세요.\n(계속 안 되면 어른이 Firebase 규칙을 새로 게시해야 해요)"; return; }
+      if (!ok) { Sound.fx("bad"); p.querySelector(".foot").textContent = Net.status !== "on" ? "편지를 보내지 못했어요. " + NET_HELP().replace(/\n/g, " ") : "편지를 보내지 못했어요. 조금 있다가 다시 보내 봐요."; return; }
       Sound.fx("mail"); toast("💌 편지를 보냈어요!");
       const L = Net.letters; for (const old of L.slice(0, Math.max(0, L.length - LETTER_KEEP))) Net.delLetter(old.id); // 너무 많으면 오래된 편지부터 정리
       done(true);
@@ -1397,11 +1398,17 @@ function askCode(box, cur) {
     box.replaceChildren(t, ok, x); setNav([ok, x], 2, () => done(null)); t.focus();
   });
 }
+// Claude 안(아티팩트)처럼 다른 페이지 속에서 열리면 인터넷 서버(Firebase)에 연결할 수 없다
+const SANDBOXED = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
+const NET_HELP = () => SANDBOXED
+  ? "지금은 Claude 앱 안에서 게임을 열어서\n같이 놀기 서버에 연결할 수 없어요. 😢\n같이 놀기·채팅·편지는 공개 웹페이지나 안드로이드 앱에서\n같은 방 코드로 들어가면 돼요!"
+  : "같이 놀기 서버에 연결하지 못했어요.\n와이파이나 인터넷 연결을 확인하고 다시 해 봐요.";
+async function netReady() { for (let i = 0; i < 30 && Net.status === "connecting"; i++) await wait(100); return Net.status === "on"; } // 연결 중이면 3초까지 기다려 본다
 async function onlineMenu() {
   $("#panel").classList.add("hide");
   if (!Net.ready) return say("", "같이 놀기는 아직 준비 중이에요.\n어른이 게임에 Firebase 주소를 넣어 주면 친구와 한 마을에서 놀 수 있어요!");
   if (Net.room) {
-    const n = Net.list().length, st = Net.status === "error" ? "\n(인터넷 연결을 확인하고 있어요…)" : "";
+    const n = Net.list().length, st = Net.status === "error" ? (SANDBOXED ? "\n(여기서는 서버에 연결할 수 없어요. 공개 웹페이지나 앱에서 해 주세요)" : "\n(인터넷 연결을 확인하고 있어요…)") : "";
     const g = tagLive(), r = await ask("", `👫 ${Net.room} 방에서 놀고 있어요.\n지금 친구 ${n}명이 같은 마을에 있어요.${st}`, ["계속 놀래요", "💬 채팅", g ? "🏃 술래잡기 중!" : "🏃 같이 술래잡기", "방에서 나가기"]);
     if (r === 1) return chatPanel();
     if (r === 2) {
@@ -1418,7 +1425,9 @@ async function onlineMenu() {
   const p = $("#panel"); p.classList.remove("hide"); p.innerHTML = `<h2><div>👫 같이 놀기</div></h2><p class="foot" style="margin:.2rem 0 .6rem">가족끼리 정한 방 코드를 똑같이 쓰면 같은 마을에서 만나요!</p><div class="naming"></div>`;
   const v = await askCode(p.querySelector(".naming"), S.room); p.classList.add("hide");
   if (!v) return;
-  joinRoom(v); Sound.fx("level");
+  joinRoom(v);
+  if (!await netReady() && SANDBOXED) { leaveRoom(); Sound.fx("bad"); return say("", NET_HELP()); }
+  Sound.fx("level");
   await say("", `👫 ${v} 방에 들어왔어요!\n같은 방 코드를 쓴 가족이 오면 마을에 나타나요.\n💬 버튼으로 채팅과 이모티콘을 보낼 수 있어요.\n메뉴의 👫 같이 놀기에서 술래잡기도 할 수 있어요!`);
 }
 
