@@ -61,6 +61,7 @@ const HOUSES = [
   { id: "observatory", x: 12, y: 31, w: 5, roof: "#3d4f8f", icon: "🔭", name: "별빛 천문대", wall: "#e4e8f4" },
   { id: "museum", x: 26, y: 31, w: 5, roof: "#8f7a5a", icon: "🦕", name: "공룡 박물관", wall: "#e8e0d0" },
   { id: "cousin", x: 34, y: 31, w: 5, roof: "#a8365e", icon: "🎲", name: "사촌 언니네 집", wall: "#fbe4e8" },
+  { id: "clothes", x: 28, y: 2, w: 5, roof: "#5a8ad8", icon: "👕", name: "옷가게", wall: "#eef4fc", path: [25, 6, 30, 7] }, // 마을회관 옆 골목으로 이어진다
 ];
 // 퀴즈를 내는 주민. room: 사는 집, x·y: 집 안에서 서 있는 칸
 const NPCS = [
@@ -90,6 +91,8 @@ const KEEPERS = [
     hi: "어서 오렴! 신나는 장난감이 가득하단다." },
   { id: "hatk", name: "모자 가게 주인", room: "hat", shop: "hat", x: 5, y: 2, look: { hair: "#2f2a33", cloth: "#e87aa4", pants: "#4a4a6a", long: true, hat: { sprite: "wizard", color: "#b8507a" } },
     hi: "어서 와요~ 멋쟁이 손님! 천천히 둘러봐요." },
+  { id: "clothk", name: "옷가게 언니", room: "clothes", shop: "clothes", x: 5, y: 2, look: { hair: "#3a2a2a", cloth: "#5a8ad8", pants: "#f4f6fa", long: true, ribbon: true, glasses: true },
+    hi: "어서 오세요~ 멋쟁이 손님! 예쁜 옷이 잔뜩 있어요.\n마음에 드는 옷을 골라 봐요!" },
   { id: "petk", name: "펫 가게 주인", room: "pet", shop: "pet", x: 5, y: 2, look: { hair: "#4a3020", skin: "#c68a5a", cloth: "#55b075", pants: "#4a5068", style: "curly" },
     hi: "쉿, 아기 동물들이 자고 있어요. 친구를 찾아볼래요?" },
 ].map(k => ({ ...k, dir: 0, face: 0 }));
@@ -137,7 +140,7 @@ const sr = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   fill(21, 6, 22, 41, "p"); fill(18, 12, 25, 19, "p"); fill(20, 6, 24, 7, "p");
   for (const h of HOUSES) {
     const dx = h.x + (h.w - 1) / 2; h.door = [dx, h.y + 3];
-    fill(dx, h.y + 4, dx, ROADS.find(r => r > h.y + 3), "p");
+    if (h.path) fill(...h.path, "p"); else fill(dx, h.y + 4, dx, ROADS.find(r => r > h.y + 3), "p");
     for (let y = h.y; y < h.y + 4; y++) for (let x = h.x; x < h.x + h.w; x++) { town.solid[at(x, y)] = 1; town.kind[at(x, y)] = "h"; }
     town.props.push({ img: houseSprite(h.w, h.roof, h.icon, h.wall), x: h.x * T - 3, y: h.y * T - 10, base: (h.y + 4) * T - 2 });
   }
@@ -248,7 +251,7 @@ const openMenu = () => run(menu);
 function act(fn) { if (!busy && P.map !== "title") fn(); }
 const inRoom = () => !!ROOMS[P.map];
 const map = () => ROOMS[P.map] || town;
-function myLook() { const h = S.hat && itemOf(S.hat), o = S.outfit && OUTFITS.find(o => o.id === S.outfit); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}) }; }
+function myLook(wear = S.outfit) { const h = S.hat && itemOf(S.hat), o = wear && OUTFITS.find(o => o.id === wear); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, trim: o.trim, tee: o.tee, apron: o.apron, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}) }; }
 function blocked(x, y) { const m = map(); return x < 0 || y < 0 || x >= m.w || y >= m.h || !!m.solid[y * m.w + x] || (P.map === "home" && !!S.placed[x + "," + y]); }
 function warp(m, x, y, dir) { Object.assign(P, { map: m, x, y, px: x, py: y, dir, moving: false }); Object.assign(pet, { px: x, py: y }); resize(); measureHud(); }
 
@@ -494,7 +497,7 @@ function bgm() {
   if (byeOn) return "home";
   if (P.map === "title") return "title";
   if (!$("#fish").classList.contains("hide")) return "pond";
-  if (inRoom()) return P.map === "cousin" ? "home" : P.map;
+  if (inRoom()) return P.map === "cousin" ? "home" : P.map === "clothes" ? "hat" : P.map;
   return P.x >= 31 && P.y >= 17 && P.y <= 26 ? "pond" : "town";
 }
 
@@ -812,15 +815,22 @@ function kidTick(f) {
 }
 
 // ───────── 가족 공원 ─────────
-const OUTFITS = [
-  { id: "santa", name: "빨간 산타 옷", cloth: "#d8303a", pants: "#d8303a", hat: { sprite: "santa" } },
-  { id: "elf", name: "초록 요정 옷", cloth: "#3f9a55", pants: "#e0483e" },
-  { id: "rain", name: "노란 비옷", cloth: "#ffd84a", pants: "#3f7fe0" },
-  { id: "sailor", name: "하얀 세일러복", cloth: "#f4f6fa", pants: "#2f4f9a" },
-  { id: "knit", name: "포근한 니트", cloth: "#c88a5a", pants: "#5a4a3a" },
-  { id: "dinopj", name: "공룡 잠옷", cloth: "#6ac05a", pants: "#6ac05a", hat: { sprite: "dino" } },
-  { id: "night", name: "밤하늘 별무늬 옷", cloth: "#4a3a9a", pants: "#2a2a4a" },
-  { id: "pinky", name: "분홍 멜빵바지", cloth: "#fff6f0", pants: "#ff8fbf" },
+const OUTFITS = [ // price: 옷가게 값 (할머니는 이 중에서 선물해 주신다)
+  { id: "santa", name: "빨간 산타 옷", price: 80, cloth: "#d8303a", pants: "#d8303a", hat: { sprite: "santa" } },
+  { id: "elf", name: "초록 요정 옷", price: 60, cloth: "#3f9a55", pants: "#e0483e" },
+  { id: "rain", name: "노란 비옷", price: 40, cloth: "#ffd84a", pants: "#3f7fe0" },
+  { id: "sailor", name: "하얀 세일러복", price: 50, cloth: "#f4f6fa", pants: "#2f4f9a" },
+  { id: "knit", name: "포근한 니트", price: 40, cloth: "#c88a5a", pants: "#5a4a3a" },
+  { id: "dinopj", name: "공룡 잠옷", price: 70, cloth: "#6ac05a", pants: "#6ac05a", hat: { sprite: "dino" } },
+  { id: "night", name: "밤하늘 별무늬 옷", price: 60, cloth: "#4a3a9a", pants: "#2a2a4a" },
+  { id: "pinky", name: "분홍 멜빵바지", price: 50, cloth: "#fff6f0", pants: "#ff8fbf" },
+  { id: "hanbok", name: "색동 한복", price: 70, cloth: "#ff8fbf", pants: "#5a8ad8", trim: "#ffd84a" },
+  { id: "purple", name: "보라 원피스", price: 50, cloth: "#a45ad8", pants: "#a45ad8" },
+  { id: "jacket", name: "멋쟁이 재킷", price: 60, cloth: "#2c5fb8", pants: "#3a4a6a", tee: "#fff" },
+  { id: "fire", name: "소방관 옷", price: 70, cloth: "#e0483e", pants: "#2a2a2a", trim: "#ffd84a" },
+  { id: "chef", name: "꼬마 요리사 옷", price: 60, cloth: "#f4f6fa", pants: "#5a5a6a", apron: true, hat: { sprite: "chef" } },
+  { id: "soccer", name: "축구 유니폼", price: 40, cloth: "#3a8ee0", pants: "#f4f6fa" },
+  { id: "space", name: "우주비행사 옷", price: 80, cloth: "#e8ecf2", pants: "#c0c8d2", trim: "#e0483e" },
 ];
 const fly = (c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: P.px + (i - (n - 1) / 2) * .4, y: P.py, t: tNow + i * .15, c, k: i * 2 }); };
 const flyAt = (q, c, n = 3) => { for (let i = 0; i < n; i++) hearts.push({ x: q.px + (i - (n - 1) / 2) * .4, y: q.py, t: tNow + i * .15, c, k: i * 2 }); };
@@ -1517,15 +1527,20 @@ function drawBath(b) { // 물 위로 머리만 보이고 거품이 보글보글
   for (let i = 0; i < 6; i++) { const ph = ((tNow - b.t) * .7 + i / 6) % 1, bx = b.x + 8 + Math.round(Math.sin(i * 2.3 + ph * 6) * 12), by = hy + HEADROOM + 12 - Math.round(ph * 26);
     cx.globalAlpha = 1 - ph; cx.drawImage(iconSprite("🫧", i % 2 ? 8 : 6), bx, by); cx.globalAlpha = 1; }
 }
-async function closet() { // 옷방 붙박이장: 할머니가 사 주신 옷으로 갈아입기
-  if (!S.clothes.length) return say("붙박이장", "옷장 안에 내 옷이 차곡차곡 걸려 있어.\n할머니가 새 옷을 사 주시면 여기서 갈아입을 수 있어!");
-  const list = S.clothes.map(id => OUTFITS.find(o => o.id === id)).filter(Boolean);
-  const opts = [...list.filter(o => o.id !== S.outfit).slice(0, 3).map(o => o.name), ...(S.outfit ? ["원래 옷"] : []), "그만"];
-  const r = await ask("붙박이장", `어떤 옷으로 갈아입을까?\n옷장에 할머니가 사 준 옷이 ${list.length}벌 있어.`, opts), pickd = opts[r];
-  if (pickd === "그만") return;
-  if (pickd === "원래 옷") await fade(() => { S.outfit = null; });
-  else await fade(() => { S.outfit = list.find(o => o.name === pickd).id; });
-  Sound.fx("buy"); save(); await say("", pick(["짜잔! 옷을 갈아입었어.\n거울 앞에서 한 바퀴 빙그르르~", "딱 맞아! 오늘은 이 옷으로 놀러 가자!"]));
+async function closet() { // 옷방 붙박이장: 가진 옷으로 갈아입기
+  if (!S.clothes.length) return say("붙박이장", "옷장 안에 내 옷이 차곡차곡 걸려 있어.\n옷가게에서 옷을 사거나 할머니가 사 주시면 여기서 갈아입을 수 있어!");
+  await wardrobe("붙박이장");
+}
+function outfitPic(id) { const [c, g] = mk(16, 26); g.drawImage(charSprite(myLook(id), 0, 0), 0, -3); c.style.width = "2.6rem"; c.style.height = "4.2rem"; return c; } // 온몸이 보이는 옷 그림
+// 가진 옷 중에서 골라 입기 (메뉴·붙박이장). 갈아입으면 true
+async function wardrobe(title = "옷 갈아입기") {
+  const list = [null, ...S.clothes.map(id => OUTFITS.find(o => o.id === id)).filter(Boolean)];
+  const pv = o => outfitPic(o ? o.id : null);
+  const i = await grid(title, `가진 옷 ${list.length - 1}벌`, list.map(o => ({ icon: pv(o), name: o ? o.name : "원래 옷", sub: (o ? o.id : null) === (S.outfit || null) ? "입고 있어요" : "", cls: (o ? o.id : null) === (S.outfit || null) ? "have" : "", desc: o ? "톡 누르면 갈아입어요" : "처음 입던 옷이에요" })), 4, Math.max(0, list.findIndex(o => (o ? o.id : null) === (S.outfit || null))),
+    list.length > 1 ? ui("옷을 고르고 Space, X 키를 누르면 닫혀요", "입고 싶은 옷을 톡 눌러요") : "옷가게에서 새 옷을 살 수 있어요!");
+  if (i < 0 || (list[i] ? list[i].id : null) === (S.outfit || null)) return false;
+  $("#panel").classList.add("hide"); await fade(() => { S.outfit = list[i] ? list[i].id : null; }); Sound.fx("buy"); save(); if (Net.room) Net.push(true);
+  toast(pick(["짜잔! 옷을 갈아입었어요 ✨", "딱 맞아요! 오늘은 이 옷으로 놀러 가자!"])); return true;
 }
 async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 아이템 이야기를 해 준다
   f.dir = (P.dir + 2) % 4;
@@ -1765,7 +1780,28 @@ function grid(title, right, cards, cols, start = 0, foot = ui("X 키를 누르�
     setNav(btns, cols, () => done(-1), 0); nav.onfocus = i => f.textContent = (cards[i] && cards[i].desc) || foot; focus(Math.min(start, btns.length - 1));
   });
 }
+async function clothesShop(k) {
+  const who = k.name; let i = 0;
+  k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
+  const pv = o => outfitPic(o.id);
+  for (;;) {
+    i = await grid("옷가게", "💰 " + won(S.coin), OUTFITS.map(o => { const have = S.clothes.includes(o.id); return { icon: pv(o), name: o.name, sub: have ? (S.outfit === o.id ? "입고 있어요" : "가지고 있어요") : won(o.price), cls: have ? "have" : S.coin < o.price ? "poor" : "", desc: have ? "톡 누르면 바로 입어 볼 수 있어요" : `${won(o.price)} · 그림처럼 입게 돼요` }; }), 5, i);
+    if (i < 0) break;
+    const o = OUTFITS[i];
+    if (S.clothes.includes(o.id)) {
+      if (S.outfit === o.id) { await say(who, `지금 입고 있는 ${josa(o.name, "이/가")} 정말 잘 어울려요!`); continue; }
+      if (await ask(who, `${josa(o.name, "은/는")} 벌써 ${ME.nick} 옷이에요.\n지금 갈아입어 볼래요?`, ["입을래요!", "괜찮아요"]) === 0) { await fade(() => { S.outfit = o.id; }); Sound.fx("buy"); save(); }
+      continue;
+    }
+    if (S.coin < o.price) { Sound.fx("bad"); await say(who, `${josa(o.name, "을/를")} 사려면 ${won(o.price - S.coin)}이 더 필요해요.\n퀴즈를 풀고 다시 와요! 기다리고 있을게요.`); continue; }
+    if (await ask(who, `${o.name}, ${won(o.price)}이에요.\n${ME.call}, 이 옷으로 할래요?`, ["살래요!", "더 볼래요"]) !== 0) continue;
+    S.coin -= o.price; S.clothes.push(o.id); hud(); $("#panel").classList.add("hide");
+    await fade(() => { S.outfit = o.id; }); Sound.fx("buy"); save(); if (Net.room) Net.push(true);
+    await say(who, `${josa(o.name, "을/를")} 샀어요! 바로 입어 봤는데 정말 잘 어울려요! ✨`, "다른 옷으로 바꾸고 싶으면\n메뉴의 👕 옷 갈아입기에서 언제든 골라 입을 수 있어요!");
+  }
+}
 async function shop(k) {
+  if (k.shop === "clothes") return clothesShop(k);
   const list = ITEMS[k.shop], who = k.name, h = HOUSES.find(h => h.id === k.room); let i = 0;
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
   for (;;) {
@@ -1789,7 +1825,7 @@ async function checkAll() {
 async function menu() {
   let i = 0;
   for (;;) {
-    const M = [["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "📊", "퀴즈 기록", "어떤 퀴즈를 잘 풀었을까?"],
+    const M = [["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "📊", "퀴즈 기록", "어떤 퀴즈를 잘 풀었을까?"],
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
     i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
@@ -1799,6 +1835,7 @@ async function menu() {
     if (id === "book") await grid("도감", `${S.own.length} / ${ALL.length}`, ALL.map(it => { const o = S.own.includes(it.id); return { icon: itemIcon(it), name: o ? it.name : "? ? ?", cls: o ? "" : "unknown", desc: o ? it.desc : "아직 만나지 못했어요." }; }), 7);
     if (id === "fish") await grid("물고기 도감", `${FISH.filter(f => S.fish[f.id]).length} / ${FISH.length}`, FISH.map(f => { const n = S.fish[f.id] || 0; return { icon: itemIcon({ icon: f.icon }), name: n ? f.name : "? ? ?", sub: n ? `${n}번 낚음` : "", cls: n ? "" : "unknown", desc: n ? f.say : "연못에서 낚시를 해 봐요!" }; }), 5);
     if (id === "crop") await cropBookPanel();
+    if (id === "wear" && await wardrobe()) return;
     if (id === "online") { await onlineMenu(); return; }
     if (id === "stat") await grid("퀴즈 기록", "한 번에 맞힌 문제 / 푼 문제", NPCS.map(n => { const s = S.stat[n.sub] || { ok: 0, all: 0 }; return { icon: face(n.look), name: SUBNAME[n.sub], sub: s.all ? `${s.ok} / ${s.all}` : "아직", desc: s.all ? `${n.name}의 문제를 ${Math.round(s.ok / s.all * 100)}% 한 번에 맞혔어요.` : `${josa(n.name, "을/를")} 만나러 가 볼까?` }; }), 5);
     if (id === "music") { S.music = !S.music; Sound.set({ music: S.music }); }

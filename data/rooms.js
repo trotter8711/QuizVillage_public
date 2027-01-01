@@ -351,6 +351,20 @@ const ROOM_DEFS = {
     ],
   },
 
+  // 옷가게
+  clothes: {
+    w: 11, h: 8, th: { wall: "#e4eefa", deco: "stripe", wall2: "#cfdff4", trim: "#5a8ad8", floor: "wood", f1: "#c8a27a", f2: "#a8825a", mat: "#5a8ad8" },
+    wall(p) { win(p, 62, 5, 22, 18); curtains(p, 62, 5, 22, 18, "#5a8ad8"); framed(p, 98, 4, "👗", 12); framed(p, 40, 4, "👕", 12); },
+    floor(p) { p.oval(88, 92, 34, 16, "#3a6ab8"); p.oval(88, 92, 30, 13, "#a8c8f0"); },
+    things: [
+      { x: 0, y: 2, w: 2, top: 22, draw: (p, X, Y) => shelf(p, X, Y, 2, 22, [["👕", "👚"], ["👖", "🧦"]], "#5a8ad8"), name: "옷 선반", say: ["티셔츠랑 바지가 색깔별로 차곡차곡!\n무지개처럼 예쁘게 개어져 있어.", "양말도 있네! 짝짝이로 신으면 재밌겠다."] },
+      { x: 10, y: 2, top: 22, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.box(X + 1, Y - 22, 14, 34, "#ffd84a"); p.R(X + 3, Y - 20, 10, 30, "#cfeaf6"); p.R(X + 5, Y - 18, 2, 10, "#fff"); p.R(X + 8, Y - 16, 1, 5, "#fff"); }, name: "전신 거울", say: ["거울 속의 내가 웃고 있어.\n오늘 옷도 정말 멋지다!", "빙그르르~ 한 바퀴 돌아 봤어!"] },
+      { x: 4, y: 3, w: 3, via: "clothk", draw: (p, X, Y) => counter(p, X, Y, 3, ["🧣", "🧤"], "#d4e4f8", "#3a6ab8") },
+      ...[[1, 5, ["👗", "🧥"]], [8, 5, ["👔", "👘"]]].map(([x, y, es]) => ({ x, y, w: 2, draw: (p, X, Y) => { shadow(p, X, Y, 2); p.R(X + 2, Y - 10, 2, 24, p.o); p.R(X + 28, Y - 10, 2, 24, p.o); p.R(X + 2, Y - 10, 28, 2, p.o); es.forEach((e, i) => { p.R(X + 9 + i * 12, Y - 8, 1, 3, p.o); p.ico(e, X + 3 + i * 12, Y - 6, 13); }); }, name: "옷걸이", say: ["드레스랑 코트가 나란히 걸려 있어.\n어떤 옷이 제일 예쁠까?", "한복도 있네! 명절에 입으면 좋겠다."] })),
+      { x: 1, y: 7, draw: (p, X, Y) => { shadow(p, X, Y, 1); p.R(X + 1, Y - 12, 14, 2, p.o); p.R(X + 2, Y - 10, 12, 22, "#e87aa4"); p.R(X + 5, Y - 10, 1, 22, "#c85a84"); p.R(X + 10, Y - 10, 1, 22, "#c85a84"); }, name: "탈의실", say: ["커튼 뒤에서 옷을 입어 볼 수 있어.\n짜잔~ 하고 나오면 재밌겠다!"] },
+    ],
+  },
+
   // 펫 가게
   pet: {
     w: 11, h: 8, th: { wall: "#d8f0c8", deco: "paws", wall2: "#b8dca8", trim: "#55b075", floor: "check", f1: "#f4ecd8", f2: "#e8dcc0", mat: "#55b075" },
