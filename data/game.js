@@ -661,6 +661,7 @@ function folkMove(dt) {
     f.moving = false;
     if (f.room !== "town") continue;
     if (f.id === "kid") { kidTick(f); continue; }
+    if (f.id === "mail" && postmanMove(f, dt)) continue;
     if (!f.route && !f.box) continue;
     if (me && Math.hypot(P.px - f.px, P.py - f.py) < 1.4) { // 가까이 가면 멈춰서 바라본다
       if (!f.icon) f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0);
@@ -1311,6 +1312,7 @@ const LETTER_QUICK = ["사랑해요!", "보고 싶어요!", "같이 놀자!", "�
 const seenLetters = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch (e) { return []; } };
 function markSeen(id) { const s = seenLetters(); if (s.includes(id)) return; s.push(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify(s.slice(-200))); } catch (e) { } }
 const unreadLetters = () => { const s = seenLetters(); return Net.letters.filter(l => l.p !== myPid && !s.includes(l.id)); };
+const unreadOthers = () => unreadLetters().filter(l => !toMe(l));
 function cleanLetter(t) {
   return String(t || "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, LETTER_MAX).replace(BAD_WORDS, m => "♡".repeat(m.replace(/\s/g, "").length));
 }
@@ -1339,11 +1341,12 @@ function readLetters() {
       p.innerHTML = `<h2><div>💌 편지</div><span></span></h2><div class="letter"><div class="stk"></div><div class="body"></div><div class="from"></div></div><div class="grid quick"></div>`;
       p.querySelector("h2 span").textContent = `${L.length}통 중 ${i + 1}번째${fresh ? " · 새 편지!" : ""}`;
       p.querySelector(".stk").textContent = l.s || "💌"; p.querySelector(".body").textContent = l.c;
-      p.querySelector(".from").textContent = `— ${l.n || "누군가"}${l.p === myPid ? " (내가 쓴 편지)" : ""}${when ? " · " + when : ""}`;
+      p.querySelector(".from").textContent = `${l.to ? `${l.to}에게 · ` : ""}— ${l.n || "누군가"}${l.p === myPid ? " (내가 쓴 편지)" : ""}${when ? " · " + when : ""}`;
       const g = p.querySelector(".quick"), btns = [], card = (t, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = t; b.onclick = fn; g.append(b); btns.push(b); return b; };
       card("◀ 새 편지", () => { Sound.fx("move"); i--; show(); }).disabled = i === 0;
       card("옛 편지 ▶", () => { Sound.fx("move"); i++; show(); }).disabled = i >= L.length - 1;
       card("🔊 읽어 줘", () => Sound.speak(`${l.n}의 편지. ${l.c}`));
+      if (l.p !== myPid && l.n) card("✏️ 답장", async () => { nav = null; p.classList.add("hide"); await writeLetter(l.n); show(); });
       card("🗑️ 버리기", async () => {
         nav = null; p.classList.add("hide");
         if (await ask("🗑️ 편지 버리기", "이 편지를 버릴까요?\n같은 방 사람들 모두에게서 사라져요.", ["버릴래요", "그냥 둘래요"], 1) === 0) {
@@ -1352,39 +1355,45 @@ function readLetters() {
         show();
       });
       card("닫기", close);
-      g.style.gridTemplateColumns = `repeat(${portrait() ? 3 : 5},1fr)`;
-      setNav(btns, portrait() ? 3 : 5, close, btns.findIndex(b => !b.disabled));
+      const cols = portrait() ? 3 : btns.length; g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+      setNav(btns, cols, close, btns.findIndex(b => !b.disabled));
       if (fresh) Sound.speak(`${l.n}의 편지. ${l.c}`);
     };
     const close = () => { nav = null; p.classList.add("hide"); Sound.fx("back"); res(); };
     show();
   });
 }
-function writeLetter() {
+function writeLetter(pre) {
   return new Promise(res => {
     const p = $("#panel"); p.classList.remove("hide"); let stk = LETTER_STICKERS[0];
-    p.innerHTML = `<h2><div>✏️ 편지 쓰기</div><span></span></h2><div class="letter write"><div class="stk"></div><textarea></textarea></div><div class="grid quick stks"></div><div class="grid quick words"></div><div class="grid quick acts"></div><div class="foot"></div>`;
+    p.innerHTML = `<h2><div>✏️ 편지 쓰기</div><span></span></h2><div class="letter write"><div class="stk"></div><textarea></textarea></div><div class="tobox"><span>받는 사람</span><input class="to"></div><div class="grid quick tos"></div><div class="grid quick stks"></div><div class="grid quick words"></div><div class="grid quick acts"></div><div class="foot"></div>`;
     p.querySelector("h2 span").textContent = `방 ${Net.room}`;
     p.querySelector(".foot").textContent = `같은 방 코드로 들어온 사람은 모두 읽을 수 있어요. (${LETTER_MAX}자까지)`;
-    const t = p.querySelector("textarea"), sk = p.querySelector(".stk"), btns = [];
+    const t = p.querySelector("textarea"), sk = p.querySelector(".stk"), to = p.querySelector("input.to"), btns = [];
+    Object.assign(to, { maxLength: 12, placeholder: "비워 두면 모두에게", autocomplete: "off", spellcheck: false, value: pre || "" });
     Object.assign(t, { maxLength: LETTER_MAX, placeholder: "하고 싶은 말을 써 보세요", spellcheck: false, rows: 3 }); sk.textContent = stk;
     const card = (box, txt, fn, cls) => { const b = document.createElement("button"); b.className = "card " + (cls || ""); b.textContent = txt; b.onclick = fn; p.querySelector(box).append(b); btns.push(b); return b; };
     LETTER_STICKERS.forEach(e => card(".stks", e, () => { stk = e; sk.textContent = e; Sound.fx("ok"); }, "emo"));
+    const names = [...new Set([...Net.list().map(q => q.n), ...Net.letters.map(l => l.n)].filter(n => n && n !== ME.name))].slice(0, 5);
+    card(".tos", "👫 모두에게", () => { to.value = ""; Sound.fx("ok"); });
+    names.forEach(n => card(".tos", "💌 " + n, () => { to.value = n; Sound.fx("ok"); }));
+    to.addEventListener("keydown", e => e.stopPropagation());
     LETTER_QUICK.forEach(w => card(".words", w, () => { const v = t.value ? t.value.replace(/\s*$/, " ") + w : w; t.value = v.slice(0, LETTER_MAX); Sound.fx("ok"); }));
     const done = v => { nav = null; t.blur(); p.classList.add("hide"); res(v); };
     let sending = false;
     const send = card(".acts", "💌 보내기", async () => {
       const c = cleanLetter(t.value); if (!c) { Sound.fx("bad"); toast("편지 내용을 써 주세요"); t.focus(); return; }
       if (sending) return; sending = true; send.textContent = "보내는 중…";
-      const ok = await Net.sendLetter({ n: ME.name.slice(0, 12), c, s: stk });
+      const who = to.value.replace(/\s+/g, " ").trim().slice(0, 12), ok = await Net.sendLetter({ n: ME.name.slice(0, 12), c, s: stk, ...(who ? { to: who } : {}) });
       sending = false; send.textContent = "💌 보내기";
       if (!ok) { Sound.fx("bad"); p.querySelector(".foot").textContent = Net.status !== "on" ? "편지를 보내지 못했어요. " + NET_HELP().replace(/\n/g, " ") : "편지를 보내지 못했어요. 조금 있다가 다시 보내 봐요."; return; }
-      Sound.fx("mail"); toast("💌 편지를 보냈어요!");
+      Sound.fx("mail"); toast(who ? `💌 ${who}에게 편지를 보냈어요! 우체부 아저씨가 전해 줄 거예요` : "💌 편지를 보냈어요!");
       const L = Net.letters; for (const old of L.slice(0, Math.max(0, L.length - LETTER_KEEP))) Net.delLetter(old.id); // 너무 많으면 오래된 편지부터 정리
       done(true);
     });
     card(".acts", "그만두기", () => { Sound.fx("back"); done(false); });
     p.querySelector(".stks").style.gridTemplateColumns = "repeat(8,1fr)";
+    p.querySelector(".tos").style.gridTemplateColumns = `repeat(${Math.min(6, names.length + 1)},1fr)`;
     p.querySelector(".words").style.gridTemplateColumns = `repeat(${portrait() ? 3 : 6},1fr)`;
     p.querySelector(".acts").style.gridTemplateColumns = "repeat(2,1fr)";
     setNav(btns, 8, () => done(false), btns.indexOf(send)); t.focus();
@@ -1394,7 +1403,7 @@ function writeLetter() {
 let letterRoom = "", letterSeenN = -1;
 setInterval(() => {
   if (!Net.room || Net.status !== "on" || P.map === "title") { if (!Net.room) letterRoom = ""; return; }
-  const n = unreadLetters().length;
+  const n = unreadOthers().length;
   if (letterRoom !== Net.room) { letterRoom = Net.room; letterSeenN = n; if (n) toast(`💌 읽지 않은 편지가 ${n}통 있어요! 내 방 편지함을 열어 봐요`); return; }
   if (n > letterSeenN) toast("💌 새 편지가 왔어요! 내 방 편지함을 열어 봐요");
   letterSeenN = n;
@@ -1962,28 +1971,41 @@ async function checkFish() { // 물고기를 모두 낚으면 축하
 // 눈길 밖 깊은 눈에서는 느려져요. 마을 친구 4명은 너무 앞서가면 살살 기다려 줘요 (어렵지 않게)
 const RACE_LEN = 2000, RACE_REST = 40, RACE_PRIZE = [30, 20, 15, 10, 10];
 let raceRest = 0;
-async function sledRace() {
-  if (raceRest > tNow) return say("🛷 썰매 경주", "친구들이 숨을 고르고 있어요. 헥헥!\n조금 있다가 다시 경주하자!");
+async function sledRace(on) { // on: 같이 놀기 친구와 경주할 때 { host, key }
+  const M0 = on && Net.match;
+  if (on && (!M0 || M0.t !== on.key)) return;
+  if (!on && Net.room && Net.status === "on" && Net.list().length) {
+    const r0 = await ask("🛷 썰매 경주", "누구랑 경주할까요?", ["마을 친구들과", "👫 같이 놀기 친구와", "다음에 할래요"]);
+    if (r0 === 1) return inviteGame("sled"); if (r0 !== 0) return;
+  } else if (!on && raceRest > tNow) return say("🛷 썰매 경주", "친구들이 숨을 고르고 있어요. 헥헥!\n조금 있다가 다시 경주하자!");
   const pool = [...NPCS, ...KEEPERS, ...FOLK].filter(q => q.look && !q.icon).filter((q, i, a) => a.indexOf(q) === i);
-  const rivals = []; while (rivals.length < 4 && pool.length) rivals.push(pool.splice(rnd(pool.length), 1)[0]);
-  if (await ask("🛷 썰매 경주", `구불구불 눈길에서 썰매 경주를 해요!\n오늘의 선수: ${rivals.map(q => q.name).join(", ")}`, ["출발 준비!", "다음에 할래요"]) !== 0) return;
-  await say("🛷 썰매 경주", ui("썰매는 저절로 앞으로 달려요.\n▲▼ 버튼이나 방향키(↑↓)로 위아래로 움직여요!", "썰매는 저절로 앞으로 달려요.\n▲▼ 버튼을 꾹 누르거나, 가고 싶은 곳을 화면에서 꾹 눌러요!"),
+  const rivals = [];
+  if (on) { // 같이 놀기 친구들
+    for (const [id, n] of Object.entries(M0.j || {})) { if (id === myPid) continue; const f = Net.list().find(q => q.id === id); if (!f) continue; let look; try { look = JSON.parse(f.lk); if (look.hat && !HATS[look.hat.sprite]) delete look.hat; } catch (e) { look = LOOKS[1]; } rivals.push({ name: n, look, remote: id }); }
+  } else {
+    while (rivals.length < 4 && pool.length) rivals.push(pool.splice(rnd(pool.length), 1)[0]);
+    if (await ask("🛷 썰매 경주", `구불구불 눈길에서 썰매 경주를 해요!\n오늘의 선수: ${rivals.map(q => q.name).join(", ")}`, ["출발 준비!", "다음에 할래요"]) !== 0) return;
+  }
+  if (!on) await say("🛷 썰매 경주", ui("썰매는 저절로 앞으로 달려요.\n▲▼ 버튼이나 방향키(↑↓)로 위아래로 움직여요!", "썰매는 저절로 앞으로 달려요.\n▲▼ 버튼을 꾹 누르거나, 가고 싶은 곳을 화면에서 꾹 눌러요!"),
     "🪨 바위랑 ⛄ 눈사람은 피하고,\n⭐ 별을 먹으면 쌩~ 빨라져요! 🪙 동전은 용돈이에요.\n하얀 눈길 밖으로 나가면 느려지니 조심!");
   const box = $("#fish"); box.classList.remove("hide"); box.classList.add("race");
   box.innerHTML = `<h2><div>🛷 눈길 썰매 경주</div><span></span></h2><canvas width="640" height="360"></canvas><div class="msg"></div><div class="row"></div>`;
   const c = box.querySelector("canvas"), g = c.getContext("2d"), msg = box.querySelector(".msg"), row = box.querySelector(".row"), info = box.querySelector("h2 span");
   g.imageSmoothingEnabled = false;
   const VW = 320, VH = 180, HALF = 34, PX = 80; // 화면 점 크기 (두 배로 그린다), 눈길 반쪽 폭, 내 썰매의 화면 가로 위치
-  const ph1 = Math.random() * 6, ph2 = Math.random() * 6;
+  let sd = on ? (M0.seed >>> 0) || 1 : rnd(1e9) + 1; // 같이 경주하면 모두 같은 눈길
+  const rng = () => { sd = (sd + 0x6D2B79F5) | 0; let t = Math.imul(sd ^ (sd >>> 15), 1 | sd); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const RI = (a, b) => a + Math.floor(rng() * (b - a + 1)), PK = a => a[Math.floor(rng() * a.length)];
+  const ph1 = rng() * 6, ph2 = rng() * 6;
   const cy = x => { const k = Math.min(1, Math.max(0, (x - 120) / 300)); return Math.max(54, Math.min(128, 92 + k * (40 * Math.sin(x / 230 + ph1) + 14 * Math.sin(x / 97 + ph2)))); }; // 눈길 가운데
   // 장애물·별·동전 놓기
   const things = [];
-  for (let x = 380; x < RACE_LEN - 150; x += ri(150, 220)) things.push({ x, y: cy(x) + ri(-20, 20), k: pick(["🪨", "⛄", "🪨"]) });
-  for (let x = 520; x < RACE_LEN - 200; x += ri(330, 450)) things.push({ x, y: cy(x) + ri(-16, 16), k: "⭐" });
-  for (let x = 300; x < RACE_LEN - 150; x += ri(220, 300)) { const o = ri(-18, 18); for (let i = 0; i < 3; i++) things.push({ x: x + i * 16, y: cy(x + i * 16) + o, k: "🪙" }); }
+  for (let x = 380; x < RACE_LEN - 150; x += RI(150, 220)) things.push({ x, y: cy(x) + RI(-20, 20), k: PK(["🪨", "⛄", "🪨"]) });
+  for (let x = 520; x < RACE_LEN - 200; x += RI(330, 450)) things.push({ x, y: cy(x) + RI(-16, 16), k: "⭐" });
+  for (let x = 300; x < RACE_LEN - 150; x += RI(220, 300)) { const o = RI(-18, 18); for (let i = 0; i < 3; i++) things.push({ x: x + i * 16, y: cy(x + i * 16) + o, k: "🪙" }); }
   const clear = t => !things.some(o => o !== t && o.k !== "🪙" && t.k !== "🪙" && Math.abs(o.x - t.x) < 30 && Math.abs(o.y - t.y) < 18);
   for (let i = things.length - 1; i >= 0; i--) if (things[i].k !== "🪙" && !clear(things[i])) things.splice(i, 1); // 너무 붙어 있으면 하나만
-  const trees = []; for (let x = -40; x < RACE_LEN + 400; x += ri(18, 34)) { const side = rnd(2) ? -1 : 1; trees.push({ x, y: cy(x) + side * (HALF + ri(14, 40)) }); }
+  const trees = []; for (let x = -40; x < RACE_LEN + 400; x += RI(18, 34)) { const side = rng() < .5 ? -1 : 1; trees.push({ x, y: cy(x) + side * (HALF + RI(14, 40)) }); }
   const COLORS = ["#e0483e", "#3a8ee0", "#3fae5a", "#f0a030", "#a45ad8"], LANES = [0, -24, -12, 12, 24];
   const me = { look: myLook(), name: ME.name, me: 1 };
   const racers = [me, ...rivals].map((q, i) => ({ q, lane: LANES[i], x: 0, y: cy(0) + LANES[i], v: 0, col: COLORS[i], base: 80 + Math.random() * 12, ph: Math.random() * 7, skill: .55 + Math.random() * .3, saw: new Map(), hit: new Set(), boost: 0, slip: 0, done: 0, say: "", sayT: 0 }));
@@ -1991,6 +2013,10 @@ async function sledRace() {
   sledRace.now = { racers, things, cy, get coins() { return coins; }, get hits() { return hits; } }; // 시험용으로 들여다보기
   const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
   let st = "count", t0 = performance.now() / 1000, last = t0, order = [], alive = true, steer = 0, aim = null, camX = 0;
+  if (on) t0 += (M0.st - Net.now()) / 1000 - 3; // 연 사람이 정한 출발 시각에 맞춰 3, 2, 1
+  let sendT = 0, sending = false, lateT = 0;
+  let chain = Promise.resolve(); // 차례대로 보낸다 (도착 표시가 늦게 온 위치에 덮이지 않게)
+  const putMe = (v, must) => { if (sending && !must) return; sending = true; chain = chain.then(() => Net.putMatch("r/" + myPid, v)).catch(() => { }).finally(() => { sending = false; }); return chain; };
   // 조종: 버튼, 방향키, 화면 꾹 누르기
   const keys = { up: 0, down: 0 };
   const onKey = e => {
@@ -2036,12 +2062,13 @@ async function sledRace() {
     for (const r of racers) { const sx = (r.x - camX + PX - 14) * 2; if (sx < -60 || sx > VW * 2 + 60) continue; const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = sx - 6 - w / 2, y = r.y * 2 - 4; g.fillStyle = "#00000066"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }
     g.textAlign = "left"; g.font = "bold 16px sans-serif"; g.fillStyle = "#2a3a5a"; g.fillText(`🪙 ${coins}`, 10, 22); if (boost > 0) { g.fillStyle = "#e08a00"; g.fillText("⭐ 쌩쌩!", 10, 44); }
     g.textAlign = "center";
-    if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 64px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "출발!"; g.strokeText(s, VW, VH + 20); g.fillText(s, VW, VH + 20); }
+    if (st === "count" && now < t0) { g.font = "bold 28px sans-serif"; g.fillStyle = "#2a3a5a"; g.fillText("친구들을 기다려요…", VW, VH); }
+    else if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 64px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "출발!"; g.strokeText(s, VW, VH + 20); g.fillText(s, VW, VH + 20); }
   };
   const step = now => {
     const dt = Math.min(.05, now - last); last = now;
     if (st === "count" && now - t0 >= 3) { st = "go"; Sound.fx("level"); msg.textContent = "출발! 눈길을 따라 조종해요!"; }
-    if (st === "count" && Math.floor(now - t0) !== Math.floor(now - t0 - dt)) Sound.fx("blip");
+    if (st === "count" && now >= t0 && Math.floor(now - t0) !== Math.floor(now - t0 - dt)) Sound.fx("blip");
     boost = Math.max(0, boost - dt); spin = Math.max(0, spin - dt);
     if (st === "go" || st === "end") for (const r of racers) {
       if (r.done) { r.v *= Math.exp(-2.5 * dt); r.x += r.v * dt; continue; }
@@ -2061,6 +2088,14 @@ async function sledRace() {
           else if (spin <= 0 && boost <= 0) { t.got = 1; spin = .7; hits++; r.v *= .35; Sound.fx("boing"); r.say = "💫"; r.sayT = now + .9; msg.textContent = t.k === "⛄" ? "앗, 눈사람에 쿵! 괜찮아, 다시 출발!" : "앗, 바위에 쿵! 괜찮아, 다시 출발!"; }
           else if (boost > 0) { t.got = 1; Sound.fx("toss"); } // 부스터 중에는 튕겨 낸다
         }
+      } else if (r.q.remote) { // 같이 놀기 친구: 친구가 보낸 위치를 부드럽게 따라간다
+        const m = Net.match, d = m && m.t === on.key && m.r && m.r[r.q.remote];
+        if (d && typeof d.x === "number") { r.tx = d.x + (d.v || 0) * .1; r.y += (d.y - r.y) * Math.min(1, dt * 8); r.v = d.v || 0; }
+        if (r.tx != null) { r.x += (r.tx - r.x) * Math.min(1, dt * 6); if (r.v) r.tx += r.v * dt; }
+        if (d && d.f) { r.done = 1; r.fT = d.f; order.push(r); r.say = "🎉"; r.sayT = now + 2; }
+        if (d && d.q && !r.gone) { r.gone = 1; r.say = "👋"; r.sayT = now + 3; }
+        if (!r.gone && !Net.list().some(q => q.id === r.q.remote)) { r.lost = r.lost || now; if (now - r.lost > 8) r.gone = 1; } else r.lost = 0;
+        continue;
       } else { // 컴퓨터가 조종하는 친구: 앞을 보고 피하고, 별을 먹고, 가끔은 못 피해서 쿵!
         let ty = cy(r.x + 30) + r.lane * .7;
         if (r.slip <= 0) for (const t of things) {
@@ -2086,10 +2121,11 @@ async function sledRace() {
         }
       }
       r.x += r.v * dt;
-      if (r.x >= RACE_LEN) { r.done = 1; order.push(r); if (!r.q.me) { r.say = order.length === 1 ? "🏆" : "🎉"; r.sayT = now + 2; } }
+      if (r.x >= RACE_LEN) { r.done = 1; order.push(r); if (!r.q.me) { r.say = order.length === 1 ? "🏆" : "🎉"; r.sayT = now + 2; } if (on && r.q.me) putMe({ x: Math.round(r.x), y: Math.round(r.y), v: 0, f: true }, true); }
     }
+    if (on && !mine.done && st === "go" && now - sendT > .2) { sendT = now; putMe({ x: Math.round(mine.x), y: Math.round(mine.y), v: Math.round(mine.v) }); }
     camX = mine.x;
-    if (mine.done && st === "go") { st = "end"; t0 = now; const k = order.indexOf(mine); msg.textContent = k === 0 ? "🏆 1등으로 들어왔어요!" : `🏁 ${k + 1}등으로 들어왔어요!`; Sound.fx(k === 0 ? "level" : "good"); }
+    if (mine.done && st === "go") { st = "end"; t0 = now; const k = order.indexOf(mine); msg.textContent = k === 0 ? "🏆 1등으로 들어왔어요!" : `🏁 ${k + 1}등으로 들어왔어요!`; Sound.fx(k === 0 ? "level" : "good"); if (on && racers.some(r => r.q.remote && !r.done && !r.gone)) msg.textContent += " 친구들을 기다려요…"; }
     info.textContent = st === "count" ? "준비~" : `${Math.min(100, Math.round(mine.x / RACE_LEN * 100))}%`;
   };
   const loop = () => { if (!alive) return; const now = performance.now() / 1000; step(now); paint(now); requestAnimationFrame(loop); }; loop();
@@ -2098,77 +2134,286 @@ async function sledRace() {
   upB.textContent = "▲ 위로"; dnB.textContent = "▼ 아래로"; stop.textContent = "그만하기"; upB.className = dnB.className = "steer";
   hold(upB, -1); hold(dnB, 1);
   let quit = false, stopIt;
-  const over = new Promise(res => { stopIt = () => { quit = true; res(); }; stop.onclick = stopIt; const chk = setInterval(() => { if (!alive || (st === "end" && performance.now() / 1000 - t0 > 1.6)) { clearInterval(chk); res(); } }, 100); });
+  const over = new Promise(res => { stopIt = () => { quit = true; res(); }; stop.onclick = stopIt; const chk = setInterval(() => { const waitF = on && racers.some(r => r.q.remote && !r.done && !r.gone) && performance.now() / 1000 - t0 < 25; if (!alive || (st === "end" && performance.now() / 1000 - t0 > 1.6 && !waitF)) { clearInterval(chk); res(); } }, 100); });
   row.replaceChildren(upB, dnB, stop); setNav([stop], 1, stopIt);
   try { await over; } finally { alive = false; nav = null; removeEventListener("keydown", onKey, true); removeEventListener("keyup", onKey, true); box.classList.add("hide"); box.classList.remove("race"); }
+  if (on) { // 같이 한 경주 정리
+    if (quit && !mine.done) putMe({ x: Math.round(mine.x), y: Math.round(mine.y), v: 0, q: 1 }, true);
+    await chain;
+    if (on.host) setTimeout(() => { const m = Net.match; if (m && m.t === on.key) Net.setMatch(null); }, 6000);
+    const m = Net.match, seen = order.slice(), fT = r => (r.q.me ? m && m.r && m.r[myPid] && m.r[myPid].f : r.fT) || 0;
+    if (!(quit && !mine.done)) { // 서버 도착 시각으로 등수 (모르면 내가 본 순서)
+      const done_ = racers.filter(r => r.done).sort((a, b) => fT(a) && fT(b) ? fT(a) - fT(b) : seen.indexOf(a) - seen.indexOf(b));
+      order.length = 0; done_.forEach(r => order.push(r));
+    }
+  }
   if (quit && !mine.done) return say("🛷 썰매 경주", "다음에 또 같이 경주하자!");
   racers.filter(r => !r.done).sort((a, b) => b.x - a.x).forEach(r => order.push(r));
   const rank = order.indexOf(mine), prize = RACE_PRIZE[rank] + coins;
-  S.coin += prize; const rr = rec("sled", { n: 0, r: [0, 0, 0, 0, 0], coins: 0 }); rr.n++; rr.r[rank]++; rr.coins += coins; hud(); save(); raceRest = tNow + RACE_REST;
+  S.coin += prize; const rr = rec(on ? "sledF" : "sled", { n: 0, r: [0, 0, 0, 0, 0], coins: 0 }); rr.n++; rr.r[rank]++; rr.coins += coins; hud(); save(); if (!on) raceRest = tNow + RACE_REST;
   setTimeout(() => Sound.fx("coin"), 300);
   const board = order.map((r, i) => `${["🥇", "🥈", "🥉"][i] || "🏅"} ${i + 1}등 ${r.q.name}`).join("\n");
   const got = `용돈 ${won(RACE_PRIZE[rank])}${coins ? ` + 동전 ${won(coins)}` : ""}을 받았어요!`;
+  if (on) return say("🏁 같이 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 🏆\n${got}` : `${josa(order[0].q.name, "이/가")} 1등이에요! 다음엔 ${ME.nick}가 이길지도 몰라요!\n\n${got}`);
   await say("🏁 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 정말 멋지게 조종했어요! 🏆\n${got}` : `${order[0].q.name}: "${ME.call}, 정말 잘 달렸어!\n다음엔 네가 1등일지도 몰라!"\n\n${got}`);
 }
-// ───────── 오목 (오목 할아버지) ─────────
-// 9×9 판에서 먼저 다섯 개를 한 줄로 놓으면 이겨요. 할아버지는 너무 세지 않게 가끔 딴 데를 둬요
+// ───────── 오목 (오목 할아버지 · 같이 놀기 친구) ─────────
+// 9×9 판에서 먼저 다섯 개를 한 줄로 놓으면 이겨요. 까만 돌이 먼저
 const OMOK_N = 9;
-function omokGame(f) {
-  return new Promise(async res => {
-    const F = f.name;
-    if (await ask(F, pick(["허허, 오목 한 판 두겠니?\n까만 돌을 먼저 놓고, 다섯 개를 한 줄로 놓으면 이긴단다!", "오늘도 오목 한 판? 할아버지가 살살 둘게. 허허허!"]), ["한 판 둘래요!", "다음에요"]) !== 0) return res();
-    const N = OMOK_N, B = Array(N * N).fill(0); // 0 빈칸, 1 나(까만 돌), 2 할아버지(하얀 돌)
-    const p = $("#panel"); p.classList.remove("hide");
-    p.innerHTML = `<h2><div>⚫ 오목 ⚪</div><span></span></h2><div class="omok"></div><div class="foot"></div>`;
-    p.querySelector("h2 span").textContent = `${ME.name} ⚫ : ⚪ ${F}`;
-    const boardEl = p.querySelector(".omok"), foot = p.querySelector(".foot");
-    let over = false, turn = 1, lastAi = -1;
-    const cells = B.map((_, i) => { const b = document.createElement("button"); b.className = "oc"; b.onclick = () => play(i); boardEl.append(b); return b; });
-    const draw = win => cells.forEach((b, i) => { b.className = "oc" + (B[i] === 1 ? " b" : B[i] === 2 ? " w" : "") + (i === lastAi ? " last" : "") + (win && win.includes(i) ? " win" : "") + (cells[i].classList.contains("on") ? " on" : ""); b.disabled = over; });
-    const line = (i, pl) => { // 이 자리에 놓으면 이어지는 줄들: [길이, 막히지 않은 끝 수, 칸들]
-      const x = i % N, y = (i / N) | 0, out = [];
-      for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
-        const got = [i]; let open = 0;
-        for (const sg of [1, -1]) { let k = 1; for (; ; k++) { const a = x + dx * k * sg, b = y + dy * k * sg; if (a < 0 || b < 0 || a >= N || b >= N) break; const v = B[b * N + a]; if (v === pl) got.push(b * N + a); else { if (v === 0) open++; break; } } }
-        out.push([got.length, open, got]);
-      }
-      return out;
-    };
-    const five = (i, pl) => { const l = line(i, pl).find(([n]) => n >= 5); return l ? l[2] : null; };
-    const VAL = (n, o) => n >= 5 ? 100000 : n === 4 ? (o === 2 ? 10000 : o ? 1200 : 0) : n === 3 ? (o === 2 ? 600 : o ? 60 : 0) : n === 2 ? (o === 2 ? 40 : o ? 8 : 0) : o ? 2 : 0;
-    const aiMove = () => {
-      const sc = [];
-      for (let i = 0; i < N * N; i++) if (!B[i]) {
-        const x = i % N, y = (i / N) | 0, mid = 4 - Math.max(Math.abs(x - 4), Math.abs(y - 4)) * .5;
-        const atk = line(i, 2).reduce((s, [n, o]) => s + VAL(n, o), 0), def = line(i, 1).reduce((s, [n, o]) => s + VAL(n, o), 0) * .9;
-        sc.push([atk + def + mid + Math.random() * 3, i]);
-      }
-      sc.sort((a, b) => b[0] - a[0]);
-      if (sc[0][0] >= 1000) return sc[0][1]; // 이기는 수와 꼭 막아야 하는 넷은 놓치지 않는다
-      return Math.random() < .35 ? pick(sc.slice(0, 4))[1] : sc[0][1]; // 가끔은 딴 데를 둔다 (어렵지 않게)
-    };
-    const end = async (msg, kind, win) => {
-      over = true; draw(win); foot.textContent = msg;
+function omokLine(B, i, pl) { // 이 자리에 pl 돌을 놓으면 이어지는 줄들: [길이, 막히지 않은 끝 수, 칸들]
+  const N = OMOK_N, x = i % N, y = (i / N) | 0, out = [];
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    const got = [i]; let open = 0;
+    for (const sg of [1, -1]) for (let k = 1; ; k++) { const a = x + dx * k * sg, b = y + dy * k * sg; if (a < 0 || b < 0 || a >= N || b >= N) break; const v = B[b * N + a]; if (v === pl) got.push(b * N + a); else { if (v === 0) open++; break; } }
+    out.push([got.length, open, got]);
+  }
+  return out;
+}
+const omokFive = (B, i, pl) => { const l = omokLine(B, i, pl).find(([n]) => n >= 5); return l ? l[2] : null; };
+function omokAi(B) { // 할아버지: 어렵지 않게 자주 딴 데를 둔다
+  const N = OMOK_N, VAL = (n, o) => n >= 5 ? 100000 : n === 4 ? (o === 2 ? 10000 : o ? 1200 : 0) : n === 3 ? (o === 2 ? 500 : o ? 50 : 0) : n === 2 ? (o === 2 ? 30 : o ? 6 : 0) : o ? 2 : 0;
+  const sc = [];
+  for (let i = 0; i < N * N; i++) if (!B[i]) {
+    const x = i % N, y = (i / N) | 0, mid = 4 - Math.max(Math.abs(x - 4), Math.abs(y - 4)) * .5;
+    const atk = omokLine(B, i, 2).reduce((s, [n, o]) => s + VAL(n, o), 0), def = omokLine(B, i, 1).reduce((s, [n, o]) => s + VAL(n, o), 0) * .6;
+    sc.push([atk + def + mid + Math.random() * 4, i, atk]);
+  }
+  sc.sort((a, b) => b[0] - a[0]);
+  const win = sc.find(s => s[2] >= 100000); if (win) return win[1]; // 바로 이기는 수는 둔다
+  if (sc[0][0] >= 1000) return Math.random() < .6 ? sc[0][1] : pick(sc.slice(1, 6))[1]; // 꼭 막아야 할 넷도 가끔 놓친다
+  return Math.random() < .55 ? pick(sc.slice(0, 6))[1] : sc[0][1];
+}
+// 오목판 화면. opt: { title, me: 1|2, foe 이름, move(i) 내가 둔 수를 알리기(되돌려 주면 true), quit() }
+function omokBoard(opt) {
+  const N = OMOK_N, B = Array(N * N).fill(0), p = $("#panel"); p.classList.remove("hide");
+  p.innerHTML = `<h2><div>⚫ 오목 ⚪</div><span></span></h2><div class="omok"></div><div class="foot"></div>`;
+  p.querySelector("h2 span").textContent = opt.title;
+  const boardEl = p.querySelector(".omok"), foot = p.querySelector(".foot"), ui_ = { B, last: -1, over: false, myTurn: false, win: null };
+  const cells = B.map((_, i) => { const b = document.createElement("button"); b.className = "oc"; b.onclick = () => { if (ui_.over || !ui_.myTurn || B[i]) { if (B[i] && !ui_.over) Sound.fx("bad"); return; } opt.move(i); }; boardEl.append(b); return b; });
+  ui_.draw = () => cells.forEach((b, i) => { b.className = "oc" + (B[i] === 1 ? " b" : B[i] === 2 ? " w" : "") + (i === ui_.last ? " last" : "") + (ui_.win && ui_.win.includes(i) ? " win" : "") + (b.classList.contains("on") ? " on" : ""); b.disabled = ui_.over; });
+  ui_.say = t => { foot.textContent = t; };
+  ui_.close = () => { nav = null; p.classList.add("hide"); };
+  ui_.draw(); setNav(cells, N, () => opt.quit(), 40);
+  return ui_;
+}
+async function omokGame(f) {
+  const F = f.name, friends_ = Net.room && Net.status === "on" ? Net.list().length : 0;
+  const r0 = await ask(F, pick(["허허, 오목 한 판 두겠니?\n까만 돌을 먼저 놓고, 다섯 개를 한 줄로 놓으면 이긴단다!", "오늘도 오목 한 판? 할아버지가 살살 둘게. 허허허!"]), friends_ ? ["할아버지와 둘래요!", "👫 친구와 둘래요!", "다음에요"] : ["한 판 둘래요!", "다음에요"]);
+  if (friends_ && r0 === 1) return inviteGame("omok");
+  if (r0 !== 0) return;
+  await new Promise(res => {
+    let turn = 1;
+    const end = async (msg, kind) => {
+      v.over = true; v.draw(); v.say(msg);
       const r = rec("omok", { w: 0, l: 0, d: 0 }); r[kind]++;
       const prize = kind === "w" ? 20 : 5; S.coin += prize; hud(); save();
-      Sound.fx(kind === "w" ? "level" : kind === "d" ? "good" : "bad"); await wait(1600);
-      nav = null; p.classList.add("hide");
+      Sound.fx(kind === "w" ? "level" : kind === "d" ? "good" : "bad"); await wait(1600); v.close();
       await say(F, kind === "w" ? `허허허! 졌구나, 졌어! ${ME.call}, 정말 잘 두는구나!\n이긴 상으로 용돈 ${won(prize)}을 주마!` : kind === "d" ? `판이 꽉 찼구나! 비겼어. 허허.\n같이 둬 줘서 고맙다. 용돈 ${won(prize)}!` : `할아버지가 이겼구나! 허허.\n그래도 정말 잘 뒀어. 다음엔 이길 거야! 용돈 ${won(prize)}!`);
       res();
     };
-    const play = async i => {
-      if (over || turn !== 1 || B[i]) { if (B[i] && !over) Sound.fx("bad"); return; }
-      B[i] = 1; Sound.fx("blip"); draw();
-      let w = five(i, 1); if (w) return end("🎉 다섯 개를 이었어요! 이겼어요!", "w", w);
-      if (!B.includes(0)) return end("판이 꽉 찼어요. 비겼어요!", "d");
-      turn = 2; foot.textContent = "할아버지가 생각 중… 🤔"; await wait(550 + Math.random() * 500); if (over) return;
-      const a = aiMove(); B[a] = 2; lastAi = a; Sound.fx("move"); turn = 1; draw();
-      w = five(a, 2); if (w) return end("할아버지가 다섯 개를 이었어요.", "l", w);
-      if (!B.includes(0)) return end("판이 꽉 찼어요. 비겼어요!", "d");
-      foot.textContent = "내 차례예요! 까만 돌 ⚫ 을 놓을 곳을 톡!";
+    const v = omokBoard({
+      title: `${ME.name} ⚫ : ⚪ ${F}`,
+      move: async i => {
+        const B = v.B; B[i] = 1; Sound.fx("blip"); v.myTurn = false; v.draw();
+        let w = omokFive(B, i, 1); if (w) { v.win = w; return end("🎉 다섯 개를 이었어요! 이겼어요!", "w"); }
+        if (!B.includes(0)) return end("판이 꽉 찼어요. 비겼어요!", "d");
+        v.say("할아버지가 생각 중… 🤔"); await wait(550 + Math.random() * 500); if (v.over) return;
+        const a = omokAi(B); B[a] = 2; v.last = a; Sound.fx("move"); v.draw();
+        w = omokFive(B, a, 2); if (w) { v.win = w; return end("할아버지가 다섯 개를 이었어요.", "l"); }
+        if (!B.includes(0)) return end("판이 꽉 찼어요. 비겼어요!", "d");
+        v.myTurn = true; v.say("내 차례예요! 까만 돌 ⚫ 을 놓을 곳을 톡!");
+      },
+      quit: async () => { if (v.over) return; v.over = true; v.close(); await say(F, "그래, 다음에 또 두자꾸나. 허허."); res(); },
+    });
+    v.myTurn = true; v.say(ui("방향키로 고르고 Space로 까만 돌 ⚫ 을 놓아요", "까만 돌 ⚫ 을 놓을 곳을 톡 눌러요"));
+  });
+}
+// 같이 놀기 친구와 오목: 연 사람이 까만 돌. 수는 match.mv 에 "40,41,…" 로 쌓인다
+function omokOnline(host) {
+  return new Promise(res => {
+    const key = Net.match && Net.match.t, me = host ? 1 : 2, foeId = () => { const m = Net.match || {}; return host ? m.g : m.h; }, foeName = () => { const m = Net.match || {}; return (host ? m.gn : m.hn) || "친구"; };
+    let mv = "", applied = false, started = !host, done = false, goneT = 0, t0 = Date.now(), quitT = 0;
+    const v = omokBoard({
+      title: host ? `${ME.name} ⚫ : ⚪ 기다리는 중…` : `${foeName()} ⚫ : ⚪ ${ME.name}`,
+      move: async i => { v.myTurn = false; const n = mv ? mv + "," + i : String(i); apply(n); Sound.fx("blip"); if (!await Net.patchMatch({ mv: n })) { toast("인터넷이 잘 안 돼요"); } },
+      quit: () => { // 실수로 나가지 않게 두 번 눌러야 그만둔다
+        if (done) return; if (!started) { finish(null); Net.setMatch(null); return; }
+        if (Date.now() - quitT > 3000) { quitT = Date.now(); Sound.fx("bad"); v.say("한 번 더 누르면 그만둬요. (그만두면 친구가 이겨요)"); return; }
+        Net.patchMatch({ s: 2, w: foeId() || "" }); finish("q");
+      },
+    });
+    const apply = n => { // 수 목록으로 판 다시 그리기
+      if (n === mv && applied) return; mv = n; applied = true; v.B.fill(0); const L = mv ? mv.split(",").map(Number) : [];
+      L.forEach((c, k) => { v.B[c] = k % 2 ? 2 : 1; }); v.last = L.length ? L[L.length - 1] : -1;
+      const lastPl = L.length % 2 ? 1 : 2, w = L.length ? omokFive(v.B, v.last, lastPl) : null;
+      v.myTurn = !w && (L.length % 2 ? 2 : 1) === me; if (w) v.win = w; v.draw();
+      if (w) return finish(lastPl === me ? "w" : "l");
+      if (L.length >= OMOK_N * OMOK_N) return finish("d");
+      v.say(v.myTurn ? `내 차례예요! ${me === 1 ? "까만 돌 ⚫" : "하얀 돌 ⚪"} 을 놓을 곳을 톡!` : `${foeName()}의 차례예요… 🤔`);
     };
-    foot.textContent = ui("방향키로 고르고 Space로 까만 돌 ⚫ 을 놓아요", "까만 돌 ⚫ 을 놓을 곳을 톡 눌러요");
-    draw(); setNav(cells, N, async () => { if (over) return; over = true; nav = null; p.classList.add("hide"); await say(F, "그래, 다음에 또 두자꾸나. 허허."); res(); }, 40);
+    const finish = async kind => {
+      if (done) return; done = true; clearInterval(tick); v.over = true; v.draw();
+      if (!kind) { v.close(); return res(); }
+      if (kind !== "q") { const r = rec("omokF", { w: 0, l: 0, d: 0 }); r[kind === "f" ? "w" : kind]++; const prize = kind === "w" || kind === "f" ? 20 : 5; S.coin += prize; hud(); save(); }
+      else { const r = rec("omokF", { w: 0, l: 0, d: 0 }); r.l++; save(); }
+      const msg = { w: "🎉 다섯 개를 이었어요! 이겼어요! (용돈 20원)", l: `${josa(foeName(), "이/가")} 다섯 개를 이었어요. (용돈 5원)`, d: "판이 꽉 찼어요. 비겼어요! (용돈 5원)", f: `${josa(foeName(), "이/가")} 나가서 ${ME.nick}가 이겼어요! (용돈 20원)`, q: "오목을 그만뒀어요." }[kind];
+      v.say(msg); Sound.fx(kind === "w" || kind === "f" ? "level" : kind === "l" ? "bad" : "good");
+      if (kind !== "q") { Net.patchMatch({ s: 2 }); await wait(2200); }
+      v.close(); if (host) setTimeout(() => { if (Net.match && Net.match.t === key) Net.setMatch(null); }, 3000);
+      res();
+    };
+    const tick = setInterval(() => {
+      const m = Net.match;
+      if (!m || m.t !== key) { if (!done) { v.say("놀이가 끝났어요."); finish(started ? "q" : null); } return; }
+      if (!started) { if (m.g && m.s === 1) { started = true; v.say(""); $("#panel h2 span").textContent = `${ME.name} ⚫ : ⚪ ${m.gn || "친구"}`; Sound.fx("level"); apply(m.mv || ""); } else { v.say(`친구를 기다리고 있어요… (${Math.max(0, 60 - Math.round((Date.now() - t0) / 1000))}초)  뒤로를 누르면 취소해요`); if (Date.now() - t0 > 60000) { Net.setMatch(null); toast("아무도 들어오지 않았어요"); finish(null); } } return; }
+      if (m.s === 2 && m.w === myPid && !done) return finish("f"); // 친구가 그만뒀다
+      apply(m.mv || "");
+      const foe = foeId(); if (foe && !Net.list().some(q => q.id === foe)) { goneT = goneT || Date.now(); if (Date.now() - goneT > 8000) { Net.patchMatch({ s: 2, w: myPid }); finish("f"); } } else goneT = 0;
+    }, 250);
+    if (!host) apply((Net.match && Net.match.mv) || "");
+  });
+}
+
+// ───────── 같이 놀기 친구와 놀이 (오목 · 썰매 경주) ─────────
+// 한 사람이 놀이를 열면 같은 방 친구들에게 "같이 하자!"가 떠요. /rooms/{방}/match 하나로 주고받아요
+const GAME_NAME = { omok: "⚫ 같이 오목", sled: "🛷 같이 썰매 경주" };
+const matchLive = m => !!m && m.s !== 2 && typeof m.t === "number" && Net.now() - m.t < 10 * 60000 && (m.h === myPid || Net.list().some(q => q.id === m.h));
+const invSeen = new Set(), invTold = new Set();
+async function inviteGame(k) {
+  const G = GAME_NAME[k];
+  if (!await netReady()) return say(G, NET_HELP());
+  if (!Net.list().length) return say(G, "같은 방에 친구가 아무도 없어요.\n친구가 같은 방 코드로 들어오면 같이 할 수 있어요!");
+  const m = Net.match; if (matchLive(m) && m.h !== myPid) return say(G, `지금 ${josa(m.hn || "친구", "이/가")} 연 ${GAME_NAME[m.k] || "놀이"}가 있어요.\n그 놀이가 끝나면 다시 해 봐요!`);
+  const nm = ME.name.slice(0, 12);
+  if (!await Net.setMatch({ k, h: myPid, hn: nm, t: true, s: 0, seed: rnd(1e9), j: { [myPid]: nm } }) || !Net.match) return say(G, "놀이를 열지 못했어요.\n" + NET_HELP());
+  invSeen.add(Net.match.t); Sound.fx("mail"); toast("👫 같은 방 친구들에게 같이 하자고 했어요!");
+  return k === "omok" ? omokOnline(true) : sledLobby(true);
+}
+setInterval(() => { // 친구가 같이 하자고 하면 물어본다
+  const m = Net.match; if (!Net.room || !m || m.s !== 0 || m.h === myPid || invSeen.has(m.t) || !matchLive(m) || !GAME_NAME[m.k]) return;
+  if (busy || P.map === "title") { if (!invTold.has(m.t) && P.map !== "title") { invTold.add(m.t); Sound.fx("mail"); toast(`👫 ${josa(m.hn || "친구", "이/가")} ${GAME_NAME[m.k]} 하자고 해요! 하던 걸 마치면 물어볼게요`); } return; }
+  invSeen.add(m.t);
+  run(async () => {
+    const G = GAME_NAME[m.k]; Sound.fx("mail");
+    if (await ask(G, `${josa(m.hn || "친구", "이/가")} ${m.k === "omok" ? "오목을" : "썰매 경주를"} 같이 하자고 해요!`, ["같이 할래요!", "다음에요"], 1) !== 0) return;
+    const c = Net.match; if (!c || c.t !== m.t || c.s !== 0) return say(G, "아쉬워요! 놀이가 벌써 시작했거나 끝났어요.");
+    const nm = ME.name.slice(0, 12);
+    if (m.k === "omok") {
+      if (c.g) return say(G, "다른 친구가 먼저 들어갔어요!\n다음엔 더 빨리 들어가 봐요.");
+      await Net.patchMatch({ g: myPid, gn: nm, s: 1 }); await wait(700);
+      if (!Net.match || Net.match.t !== m.t || Net.match.g !== myPid) return say(G, "다른 친구가 먼저 들어갔어요!");
+      return omokOnline(false);
+    }
+    if (!await Net.putMatch("j/" + myPid, nm)) return say(G, "들어가지 못했어요.\n" + NET_HELP());
+    return sledLobby(false);
+  });
+}, 700);
+// 썰매 경주 대기실: 연 사람이 "출발!"을 누르면 다 같이 출발
+function sledLobby(host) {
+  return new Promise(res => {
+    const key = Net.match && Net.match.t, p = $("#panel"); p.classList.remove("hide");
+    p.innerHTML = `<h2><div>🛷 같이 썰매 경주</div><span></span></h2><div class="grid lobby"></div><div class="foot"></div><div class="grid quick acts"></div>`;
+    const list = p.querySelector(".lobby"), foot = p.querySelector(".foot"), acts = p.querySelector(".acts"), btns = [];
+    const card = (t, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = t; b.onclick = fn; acts.append(b); btns.push(b); return b; };
+    let done = false;
+    const end = v => { if (done) return; done = true; clearInterval(iv); nav = null; p.classList.add("hide"); res(v); };
+    const go = host ? card("🏁 출발!", async () => {
+      const m = Net.match; if (!m || Object.keys(m.j || {}).length < 2) { Sound.fx("bad"); toast("친구가 들어올 때까지 기다려요"); return; }
+      go.disabled = true; await Net.patchMatch({ s: 1, st: Math.round(Net.now() + 4500) });
+    }) : null;
+    card(host ? "취소하기" : "나가기", async () => { Sound.fx("back"); if (host) Net.setMatch(null); else Net.putMatch("j/" + myPid, null); end(null); });
+    acts.style.gridTemplateColumns = `repeat(${btns.length},1fr)`;
+    p.querySelector("h2 span").textContent = `방 ${Net.room}`;
+    setNav(btns, btns.length, () => btns[btns.length - 1].click(), 0);
+    let shown = "";
+    const iv = setInterval(async () => {
+      const m = Net.match;
+      if (!m || m.t !== key) { end(null); if (!host) { await wait(50); toast("썰매 경주가 취소됐어요"); } return; }
+      const J = Object.entries(m.j || {}).filter(([id]) => id === myPid || Net.list().some(q => q.id === id)), sig = J.map(([, n]) => n).join("|");
+      if (sig !== shown) { shown = sig; list.replaceChildren(...J.map(([id, n], i) => { const d = document.createElement("div"); d.className = "card"; d.textContent = `${["🔴", "🔵", "🟢", "🟠", "🟣"][i] || "⚪"} ${n}${id === m.h ? " (연 사람)" : ""}${id === myPid ? " ⭐" : ""}`; return d; })); }
+      foot.textContent = host ? (J.length < 2 ? "친구가 들어오기를 기다리고 있어요…" : `${J.length}명이 모였어요! 🏁 출발!을 누르면 다 같이 출발해요.`) : `${josa(m.hn || "친구", "이/가")} 출발을 누르면 시작해요. 조금만 기다려요!`;
+      if (go) go.disabled = J.length < 2 || m.s === 1;
+      if (m.s === 1 && m.st) { end(true); await wait(30); await sledRace({ host, key }); }
+    }, 250);
+  });
+}
+
+// ───────── 우체부 아저씨 편지 배달 ─────────
+// 나에게 온 편지가 있으면 우체부 아저씨가 나를 찾아와서 직접 전해 줘요
+const toMe = l => !!l.to && l.p !== myPid && l.to.replace(/\s/g, "") === ME.name.replace(/\s/g, "");
+const myMail = () => { const s = seenLetters(); return Net.letters.filter(l => toMe(l) && !s.includes(l.id)); };
+function townPath(sx, sy, tx, ty) { // 마을 길 찾기 (막힌 곳을 돌아간다)
+  const W = town.w, H = town.h, free = (x, y) => x >= 0 && y >= 0 && x < W && y < H && !town.solid[y * W + x];
+  const prev = new Map(), k = (x, y) => y * W + x, q = [[sx, sy]]; prev.set(k(sx, sy), -1);
+  while (q.length) {
+    const [x, y] = q.shift();
+    if (Math.abs(x - tx) + Math.abs(y - ty) <= 1) { const out = []; let c = k(x, y); while (c !== -1) { out.unshift([c % W, (c / W) | 0]); c = prev.get(c); } return out; }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = x + dx, b = y + dy; if (free(a, b) && !prev.has(k(a, b))) { prev.set(k(a, b), k(x, y)); q.push([a, b]); } }
+  }
+  return null;
+}
+const postman = () => FOLK.find(f => f.id === "mail");
+let mailTold = "";
+function mailTick() { // 0.5초마다: 편지가 있으면 아저씨가 나에게 온다
+  const f = postman(); if (!f) return;
+  const mine = Net.room && Net.status === "on" ? myMail() : [];
+  if (!mine.length) { if (f.trip === "go") { f.trip = "back"; f.path = null; } return; }
+  const ids = mine.map(l => l.id).join();
+  if (P.map !== "town") { if (mailTold !== ids && P.map !== "title") { mailTold = ids; Sound.fx("mail"); toast(`📮 ${ME.nick}에게 편지가 왔어요! 마을에 나가면 우체부 아저씨가 전해 줘요`); } return; }
+  if (busy) return;
+  if (f.trip !== "go") { f.trip = "go"; f.path = null; f.wait = 0; f.nap = 0; if (mailTold !== ids) { mailTold = ids; Sound.fx("mail"); toast("📮 우체부 아저씨가 편지를 들고 달려와요!"); } }
+  const tx = Math.round(P.px), ty = Math.round(P.py);
+  if (!f.path || !f.aim || Math.abs(f.aim[0] - tx) + Math.abs(f.aim[1] - ty) > 1) { f.path = townPath(Math.round(f.px), Math.round(f.py), tx, ty); f.aim = [tx, ty]; if (f.path) f.path.shift(); }
+}
+setInterval(mailTick, 500);
+function postmanMove(f, dt) { // folkMove 안에서: 배달하러 가거나 돌아가는 중이면 true
+  if (f.trip === "go" && P.map === "town") {
+    if (Math.hypot(P.px - f.px, P.py - f.py) < 1.3) { // 도착! 말을 건다
+      f.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (P.px < f.px ? 1 : 3) : (P.py < f.py ? 2 : 0); f.flip = P.px > f.px; f.moving = false;
+      if (!busy) run(deliverMail);
+      return true;
+    }
+    return followPath(f, dt, 4.2);
+  }
+  if (f.trip === "back") {
+    if (!f.path) { const g = f.route[f.ti]; f.path = townPath(Math.round(f.px), Math.round(f.py), g[0], g[1]) || []; f.path.push([g[0], g[1]]); }
+    if (!f.path.length) { f.trip = null; f.path = null; f.x = Math.round(f.px); f.y = Math.round(f.py); return false; }
+    return followPath(f, dt, 3);
+  }
+  return false;
+}
+function followPath(f, dt, sp) {
+  if (!f.path || !f.path.length) return true;
+  const [gx, gy] = f.path[0], dx = gx - f.px, dy = gy - f.py, st = sp * dt;
+  if (Math.abs(dx) + Math.abs(dy) < .001) { f.path.shift(); return true; }
+  if (Math.abs(dx) > .001) { f.px += Math.sign(dx) * Math.min(st, Math.abs(dx)); f.dir = dx < 0 ? 1 : 3; f.flip = dx > 0; }
+  else { f.py += Math.sign(dy) * Math.min(st, Math.abs(dy)); f.dir = dy < 0 ? 2 : 0; }
+  f.walk += st; f.moving = true; f.x = Math.round(f.px); f.y = Math.round(f.py);
+  return true;
+}
+async function deliverMail() {
+  const f = postman(), mine = myMail(); if (!mine.length) { f.trip = "back"; f.path = null; return; }
+  P.dir = Math.abs(P.px - f.px) > Math.abs(P.py - f.py) ? (f.px < P.px ? 1 : 3) : (f.py < P.py ? 2 : 0);
+  Sound.fx("mail");
+  const from = [...new Set(mine.map(l => l.n || "누군가"))];
+  await say(f.name, `${ME.call}! 헥헥… 편지 왔어요~ 📮\n${from.length > 1 ? from.slice(0, -1).join(", ") + ", " + josa(from[from.length - 1], "이/가") : josa(from[0], "이/가")} 보낸 편지${mine.length > 1 ? ` ${mine.length}통이에요` : "예요"}!`);
+  for (const l of mine) { await showLetter(l); markSeen(l.id); }
+  f.trip = "back"; f.path = null;
+  await say(f.name, pick(["답장도 써 보면 좋아할 거예요!\n내 방 💌 편지함에서 쓸 수 있어요.", "그럼 또 배달하러 갈게요~ 안녕!", "편지 받으니까 기분 좋죠? 헤헤."]));
+}
+function showLetter(l) { // 편지 한 통 크게 보기
+  return new Promise(res => {
+    const p = $("#panel"); p.classList.remove("hide");
+    const d = l.t ? new Date(l.t) : null, when = d ? `${d.getMonth() + 1}월 ${d.getDate()}일` : "";
+    p.innerHTML = `<h2><div>💌 편지</div><span></span></h2><div class="letter"><div class="stk"></div><div class="body"></div><div class="from"></div></div><div class="grid quick"></div>`;
+    p.querySelector("h2 span").textContent = `받는 사람: ${l.to}`;
+    p.querySelector(".stk").textContent = l.s || "💌"; p.querySelector(".body").textContent = l.c;
+    p.querySelector(".from").textContent = `— ${l.n || "누군가"}${when ? " · " + when : ""}`;
+    const g = p.querySelector(".quick"), btns = [], card = (t, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = t; b.onclick = fn; g.append(b); btns.push(b); };
+    const close = () => { nav = null; p.classList.add("hide"); res(); };
+    card("🔊 읽어 줘", () => Sound.speak(`${l.n}의 편지. ${l.c}`)); card("다 읽었어요", close);
+    g.style.gridTemplateColumns = "repeat(2,1fr)"; setNav(btns, 2, close, 1);
+    Sound.speak(`${l.n}의 편지. ${l.c}`);
   });
 }
 
@@ -2207,12 +2452,14 @@ setInterval(() => {
 // ───────── 기록판 (메뉴) ─────────
 function recordsPanel() {
   const cards = NPCS.map(n => { const s = S.stat[n.sub] || { ok: 0, all: 0 }; return { icon: face(n.look), name: SUBNAME[n.sub], sub: s.all ? `맞힘 ${s.ok} / ${s.all}` : "아직", desc: s.all ? `${n.name}의 문제 ${s.all}개 중 ${s.ok}개를 한 번에 맞혔어요 (${Math.round(s.ok / s.all * 100)}%).` : `${josa(n.name, "을/를")} 만나러 가 볼까요?` }; });
-  const sl = rec("sled", { n: 0, r: [0, 0, 0, 0, 0], coins: 0 }), om = rec("omok", { w: 0, l: 0, d: 0 }), tg = rec("tag", { n: 0, best: 0, most: 0 });
+  const sl = rec("sled", { n: 0, r: [0, 0, 0, 0, 0], coins: 0 }), om = rec("omok", { w: 0, l: 0, d: 0 }), tg = rec("tag", { n: 0, best: 0, most: 0 }), sf = rec("sledF", { n: 0, r: [0, 0, 0, 0, 0], coins: 0 }), of = rec("omokF", { w: 0, l: 0, d: 0 });
   const fishN = Object.values(S.fish || {}).reduce((a, b) => a + b, 0), fishK = FISH.filter(f => S.fish[f.id]).length;
   const bestRank = sl.r.findIndex(v => v > 0);
   cards.push(
     { icon: itemIcon({ icon: "🛷" }), name: "썰매 경주", sub: sl.n ? `${sl.n}판 · 🥇${sl.r[0]} 🥈${sl.r[1]} 🥉${sl.r[2]}` : "아직", desc: sl.n ? `최고 ${bestRank + 1}등! 1등 ${sl.r[0]}번, 2등 ${sl.r[1]}번, 3등 ${sl.r[2]}번, 4·5등 ${sl.r[3] + sl.r[4]}번. 주운 동전 ${sl.coins}개.` : "연못 위 썰매에 말을 걸어 봐요!" },
     { icon: itemIcon({ icon: "⚫" }), name: "오목", sub: om.w + om.l + om.d ? `${om.w}승 ${om.l}패${om.d ? ` ${om.d}무` : ""}` : "아직", desc: om.w + om.l + om.d ? `오목 할아버지와 ${om.w + om.l + om.d}판 둬서 ${om.w}번 이겼어요.` : "마을 광장의 오목 할아버지에게 말을 걸어 봐요!" },
+    { icon: itemIcon({ icon: "🛷" }), name: "같이 썰매 경주", sub: sf.n ? `${sf.n}판 · 🥇${sf.r[0]} 🥈${sf.r[1]}` : "아직", desc: sf.n ? `같이 놀기 친구와 ${sf.n}번 경주해서 1등 ${sf.r[0]}번, 2등 ${sf.r[1]}번, 3등 ${sf.r[2]}번 했어요.` : "같이 놀기 방에서 썰매에 말을 걸어 봐요!" },
+    { icon: itemIcon({ icon: "⚪" }), name: "같이 오목", sub: of.w + of.l + of.d ? `${of.w}승 ${of.l}패${of.d ? ` ${of.d}무` : ""}` : "아직", desc: of.w + of.l + of.d ? `같이 놀기 친구와 ${of.w + of.l + of.d}판 둬서 ${of.w}번 이겼어요.` : "같이 놀기 방에서 오목 할아버지에게 말을 걸어 봐요!" },
     { icon: itemIcon({ icon: "🏃" }), name: "같이 술래잡기", sub: tg.n ? `${tg.n}판 · 1등 ${tg.best}번` : "아직", desc: tg.n ? `가장 많이 잡은 판에서 ${tg.most}번 잡았어요.` : "같이 놀기 방에서 친구와 해 봐요!" },
     { icon: itemIcon({ icon: "🎣" }), name: "낚시", sub: fishN ? `${fishN}마리 · ${fishK}/${FISH.length}종` : "아직", desc: fishN ? `지금까지 ${fishN}마리를 낚았어요.` : "낚시꾼 삼촌에게 말을 걸어 봐요!" });
   return grid("🏆 기록판", `퀴즈 맞힌 문제 ${quizRight()}개 · Lv.${S.lv}`, cards, 4);

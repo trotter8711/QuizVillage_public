@@ -7,12 +7,13 @@
 //                                                          c 채팅, ci 채팅 번호, tr 술래잡기 판 번호, tc 잡은 수, t 시각 }
 //              /rooms/{방 코드}/tag = { it 술래 id, s 시작 시각, d 몇 초, at 술래가 바뀐 시각 }  (같이 술래잡기)
 //              /rooms/{방 코드}/stats/{기기 id} = { n 이름, lv 레벨, qc 퀴즈 맞힌 수, cn 가진 돈, t 시각 }  (마을 게시판 순위)
+//              /rooms/{방 코드}/match = { k 놀이(omok·sled), h 연 사람, hn 이름, g 상대, gn 이름, s 0 모이는 중·1 하는 중·2 끝, t 연 시각, st 출발 시각, seed, mv 오목 수, w 이긴 사람, j {id: 이름} 참가자, r {id: {x, y, f 도착 시각, q 그만둠}} }  (같이 오목·썰매)
 //              /rooms/{방 코드}/letters/{편지 id} = { n 보낸 사람, c 내용, s 스티커, p 보낸 기기 id, t 시각 }  (하늘이 방 편지함)
 // ───────────────────────────────────────────────
 const ONLINE_URL = "https://quizvillage-cde7e-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const Net = (() => {
-  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {};
+  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {}, match = null;
   const pending = new Set(); // 아직 끝나지 않은 보내기 (방에서 나간 뒤에 도착하면 다시 지운다)
   const track = pr => { pending.add(pr); pr.finally(() => pending.delete(pr)).catch(() => { }); return pr; };
   const players = {}; // id → { d: 받은 데이터, seen: 마지막으로 소식이 온 시각 }
@@ -21,13 +22,14 @@ const Net = (() => {
     const all = path.split("/").filter(Boolean);
     if (!all.length) { // 방 전체: 처음 들어왔을 때
       if (merge) { for (const k in data || {}) apply("/" + k, data[k], true); return; }
-      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; stats = { ...(data && data.stats || {}) }; return applyPlayers([], data && data.players, false, true);
+      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; stats = { ...(data && data.stats || {}) }; match = data && data.match || null; return applyPlayers([], data && data.players, false, true);
     }
     if (all[0] === "tag") { // 술래잡기 판
       if (all.length === 1) tag = data ? (merge && tag ? { ...tag, ...data } : data) : null;
       else { tag = tag || {}; tag[all[1]] = data; }
       return;
     }
+    if (all[0] === "match") { match = setDeep(match, all.slice(1), data, merge); return; } // 같이 하는 놀이
     if (all[0] === "stats") { // 게시판 기록
       if (all.length === 1) { if (!merge) stats = {}; for (const [k, v] of Object.entries(data || {})) if (v) stats[k] = v; else delete stats[k]; }
       else if (all.length === 2) { if (data) stats[all[1]] = merge && stats[all[1]] ? { ...stats[all[1]], ...data } : data; else delete stats[all[1]]; }
@@ -41,6 +43,18 @@ const Net = (() => {
     }
     if (all[0] === "players") applyPlayers(all.slice(1), data, merge, false);
   }
+  function setDeep(o, path, data, merge) { // 경로 하나를 바꾼 새 객체 (patch 는 바로 아래 칸들만 바꾼다)
+    if (!path.length) {
+      if (!merge) return data == null ? null : data;
+      let r = o && typeof o === "object" ? { ...o } : {};
+      for (const [k, v] of Object.entries(data || {})) r = setDeep(r, k.split("/").filter(Boolean), v, false) || {};
+      return r;
+    }
+    const r = o && typeof o === "object" ? { ...o } : {}, v = setDeep(r[path[0]], path.slice(1), data, merge);
+    if (v == null) delete r[path[0]]; else r[path[0]] = v;
+    return Object.keys(r).length ? r : null;
+  }
+  const svify = v => v === true ? { ".sv": "timestamp" } : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, svify(x)])) : v; // true 는 서버 시각으로
   function applyPlayers(parts, data, merge, first) {
     const now = Date.now();
     if (!parts.length) { // 모든 사람. 처음 들어왔을 때는 오래전에 나간 사람이 곧 사라지도록 조금 오래된 것으로 친다
@@ -65,10 +79,10 @@ const Net = (() => {
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
     if (room && base) {
-      const urls = [url("players/" + pid), url("stats/" + pid)], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
+      const urls = [url("players/" + pid), url("stats/" + pid), ...(match && match.h === pid ? [url("match")] : [])], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
       del(); if (pending.size) Promise.allSettled([...pending]).then(del); // 나가는 순간 보내던 것이 늦게 도착해도 지운다
     }
-    room = ""; status = "off"; tag = null; letters = {}; stats = {}; for (const k in players) delete players[k];
+    room = ""; status = "off"; tag = null; letters = {}; stats = {}; match = null; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
     stop(); base = b.replace(/\/+$/, ""); room = r; pid = id; getState = fn; status = "connecting"; last = "";
@@ -91,6 +105,19 @@ const Net = (() => {
     async setTag(v) {
       if (!room) return false; const body = v && Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === true ? { ".sv": "timestamp" } : x]));
       try { const r = await fetch(`${base}/rooms/${room}/tag.json`, { method: body ? "PUT" : "DELETE", body: body ? JSON.stringify(body) : undefined }); if (r.ok) { tag = body ? await r.json() : null; } return r.ok; } catch (e) { return false; }
+    },
+    get match() { return match; },
+    async setMatch(v) { // 놀이를 새로 열거나(객체) 없애기(null)
+      if (!room) return false;
+      try { const r = await track(fetch(url("match"), { method: v ? "PUT" : "DELETE", body: v ? JSON.stringify(svify(v)) : undefined })); if (r.ok) match = v ? await r.json() : null; return r.ok; } catch (e) { return false; }
+    },
+    async patchMatch(v) {
+      if (!room) return false;
+      try { const r = await track(fetch(url("match"), { method: "PATCH", body: JSON.stringify(svify(v)) })); if (r.ok) match = setDeep(match, [], await r.json(), true); return r.ok; } catch (e) { return false; }
+    },
+    async putMatch(path, v) { // match 아래 한 칸 (예: "r/내 id")
+      if (!room) return false;
+      try { const r = await track(fetch(url("match/" + path), { method: v == null ? "DELETE" : "PUT", body: v == null ? undefined : JSON.stringify(svify(v)) })); if (r.ok) match = setDeep(match, path.split("/"), v == null ? null : await r.json(), false); return r.ok; } catch (e) { return false; }
     },
     get stats() { return stats; },
     async setStats(v) { if (!room) return false; try { const r = await track(fetch(url("stats/" + pid), { method: "PUT", body: JSON.stringify({ ...v, t: { ".sv": "timestamp" } }) })); if (r.ok) stats[pid] = v; return r.ok; } catch (e) { return false; } },
