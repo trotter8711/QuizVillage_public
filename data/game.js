@@ -1941,93 +1941,158 @@ async function checkFish() { // 물고기를 모두 낚으면 축하
   if (S.fishDone || FISH.some(f => !S.fish[f.id])) return; S.fishDone = true; Sound.fx("level");
   await say("낚시꾼 삼촌", `${ME.call}! 연못 친구들을 전부 만났구나!\n이제 진짜 낚시왕이야!`);
 }
-// ───────── 얼음 썰매 경주 (꽁꽁 언 연못) ─────────
-// 마을 친구 4명과 달리기. '밀기!'를 톡톡 누를수록 빨라지고, 친구들은 너무 앞서가면 살살 기다려 줘요 (어렵지 않게)
-const RACE_LEN = 640, RACE_REST = 40, RACE_PRIZE = [30, 20, 15, 10, 10];
+// ───────── 눈길 썰매 경주 (꽁꽁 언 연못) ─────────
+// 구불구불한 눈길을 직접 조종해서 달려요. 위·아래로 움직여 바위와 눈사람을 피하고, ⭐를 먹으면 쌩! 🪙는 용돈.
+// 눈길 밖 깊은 눈에서는 느려져요. 마을 친구 4명은 너무 앞서가면 살살 기다려 줘요 (어렵지 않게)
+const RACE_LEN = 2000, RACE_REST = 40, RACE_PRIZE = [30, 20, 15, 10, 10];
 let raceRest = 0;
 async function sledRace() {
   if (raceRest > tNow) return say("🛷 썰매 경주", "친구들이 숨을 고르고 있어요. 헥헥!\n조금 있다가 다시 경주하자!");
   const pool = [...NPCS, ...KEEPERS, ...FOLK].filter(q => q.look && !q.icon).filter((q, i, a) => a.indexOf(q) === i);
   const rivals = []; while (rivals.length < 4 && pool.length) rivals.push(pool.splice(rnd(pool.length), 1)[0]);
-  if (await ask("🛷 썰매 경주", `꽁꽁 언 연못에서 썰매 경주를 해요!\n오늘의 선수: ${rivals.map(q => q.name).join(", ")}`, ["출발 준비!", "다음에 할래요"]) !== 0) return;
-  await say("🛷 썰매 경주", ui("'밀기!' 버튼이나 스페이스바를 빠르게 톡톡 누르면\n썰매가 쌩쌩 달려요! 결승선까지 가 보자!", "'밀기!' 버튼을 빠르게 톡톡 누르면\n썰매가 쌩쌩 달려요! 결승선까지 가 보자!"));
+  if (await ask("🛷 썰매 경주", `구불구불 눈길에서 썰매 경주를 해요!\n오늘의 선수: ${rivals.map(q => q.name).join(", ")}`, ["출발 준비!", "다음에 할래요"]) !== 0) return;
+  await say("🛷 썰매 경주", ui("썰매는 저절로 앞으로 달려요.\n▲▼ 버튼이나 방향키(↑↓)로 위아래로 움직여요!", "썰매는 저절로 앞으로 달려요.\n▲▼ 버튼을 꾹 누르거나, 가고 싶은 곳을 화면에서 꾹 눌러요!"),
+    "🪨 바위랑 ⛄ 눈사람은 피하고,\n⭐ 별을 먹으면 쌩~ 빨라져요! 🪙 동전은 용돈이에요.\n하얀 눈길 밖으로 나가면 느려지니 조심!");
   const box = $("#fish"); box.classList.remove("hide"); box.classList.add("race");
-  box.innerHTML = `<h2><div>🛷 얼음 썰매 경주</div><span></span></h2><canvas width="400" height="200"></canvas><div class="msg"></div><div class="row"></div>`;
+  box.innerHTML = `<h2><div>🛷 눈길 썰매 경주</div><span></span></h2><canvas width="640" height="360"></canvas><div class="msg"></div><div class="row"></div>`;
   const c = box.querySelector("canvas"), g = c.getContext("2d"), msg = box.querySelector(".msg"), row = box.querySelector(".row"), info = box.querySelector("h2 span");
   g.imageSmoothingEnabled = false;
-  const COLORS = ["#e0483e", "#3a8ee0", "#3fae5a", "#f0a030", "#a45ad8"];
+  const VW = 320, VH = 180, HALF = 34, PX = 80; // 화면 점 크기 (두 배로 그린다), 눈길 반쪽 폭, 내 썰매의 화면 가로 위치
+  const ph1 = Math.random() * 6, ph2 = Math.random() * 6;
+  const cy = x => { const k = Math.min(1, Math.max(0, (x - 120) / 300)); return Math.max(54, Math.min(128, 92 + k * (40 * Math.sin(x / 230 + ph1) + 14 * Math.sin(x / 97 + ph2)))); }; // 눈길 가운데
+  // 장애물·별·동전 놓기
+  const things = [];
+  for (let x = 380; x < RACE_LEN - 150; x += ri(150, 220)) things.push({ x, y: cy(x) + ri(-20, 20), k: pick(["🪨", "⛄", "🪨"]) });
+  for (let x = 520; x < RACE_LEN - 200; x += ri(330, 450)) things.push({ x, y: cy(x) + ri(-16, 16), k: "⭐" });
+  for (let x = 300; x < RACE_LEN - 150; x += ri(220, 300)) { const o = ri(-18, 18); for (let i = 0; i < 3; i++) things.push({ x: x + i * 16, y: cy(x + i * 16) + o, k: "🪙" }); }
+  const clear = t => !things.some(o => o !== t && o.k !== "🪙" && t.k !== "🪙" && Math.abs(o.x - t.x) < 30 && Math.abs(o.y - t.y) < 18);
+  for (let i = things.length - 1; i >= 0; i--) if (things[i].k !== "🪙" && !clear(things[i])) things.splice(i, 1); // 너무 붙어 있으면 하나만
+  const trees = []; for (let x = -40; x < RACE_LEN + 400; x += ri(18, 34)) { const side = rnd(2) ? -1 : 1; trees.push({ x, y: cy(x) + side * (HALF + ri(14, 40)) }); }
+  const COLORS = ["#e0483e", "#3a8ee0", "#3fae5a", "#f0a030", "#a45ad8"], LANES = [0, -24, -12, 12, 24];
   const me = { look: myLook(), name: ME.name, me: 1 };
-  const racers = [me, ...rivals].map((q, i) => ({ q, lane: i, x: 0, v: 0, col: COLORS[i], base: 44 + Math.random() * 14, ph: Math.random() * 7, slip: 0, done: 0, say: "", sayT: 0 }));
-  // 내 자리는 가운데 줄
-  [racers[0].lane, racers[2].lane] = [racers[2].lane, racers[0].lane];
+  const racers = [me, ...rivals].map((q, i) => ({ q, lane: LANES[i], x: 0, y: cy(0) + LANES[i], v: 0, col: COLORS[i], base: 80 + Math.random() * 12, ph: Math.random() * 7, skill: .55 + Math.random() * .3, saw: new Map(), hit: new Set(), boost: 0, slip: 0, done: 0, say: "", sayT: 0 }));
+  const mine = racers[0]; let boost = 0, spin = 0, coins = 0, hits = 0;
+  sledRace.now = { racers, things, cy, get coins() { return coins; }, get hits() { return hits; } }; // 시험용으로 들여다보기
   const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
-  let st = "count", t0 = performance.now() / 1000, last = t0, order = [], alive = true, taps = 0;
-  const mine = racers[0], laneY = l => 35 + l * 15; // 썰매 날이 닿는 줄 (가로 200 × 세로 100 을 두 배로 그린다)
+  let st = "count", t0 = performance.now() / 1000, last = t0, order = [], alive = true, steer = 0, aim = null, camX = 0;
+  // 조종: 버튼, 방향키, 화면 꾹 누르기
+  const keys = { up: 0, down: 0 };
+  const onKey = e => {
+    const up = e.code === "ArrowUp" || e.code === "KeyW", dn = e.code === "ArrowDown" || e.code === "KeyS";
+    if (up || dn || e.code === "Space" || e.code === "Enter" || e.code === "ArrowLeft" || e.code === "ArrowRight") { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (up) keys.up = e.type === "keydown" ? 1 : 0; if (dn) keys.down = e.type === "keydown" ? 1 : 0;
+    if (e.type === "keydown" && (e.code === "Escape" || e.code === "KeyX" || e.code === "Backspace")) { e.preventDefault(); e.stopImmediatePropagation(); stopIt(); }
+  };
+  addEventListener("keydown", onKey, true); addEventListener("keyup", onKey, true);
+  const hold = (b, d) => { const on = e => { e.preventDefault(); d > 0 ? keys.down = 2 : keys.up = 2; b.classList.add("on"); }, off = () => { d > 0 ? keys.down = 0 : keys.up = 0; b.classList.remove("on"); };
+    b.addEventListener("pointerdown", on); ["pointerup", "pointerleave", "pointercancel"].forEach(t => b.addEventListener(t, off)); b.addEventListener("contextmenu", e => e.preventDefault()); };
+  const toY = e => { const r = c.getBoundingClientRect(); return (e.clientY - r.top) / r.height * VH; };
+  c.addEventListener("pointerdown", e => { e.preventDefault(); c.setPointerCapture(e.pointerId); aim = toY(e); });
+  c.addEventListener("pointermove", e => { if (aim !== null) aim = toY(e); });
+  ["pointerup", "pointercancel"].forEach(t => c.addEventListener(t, () => { aim = null; }));
+  c.style.touchAction = "none";
+  const sled = (r, x, y, now, tilt) => { // y: 썰매 날이 닿는 곳
+    const wob = r.slip > 0 || (r.q.me && spin > 0) ? Math.round(Math.sin(now * 30) * 2) : 0;
+    R(x + 1, y, 18, 2, "#00000022");
+    g.drawImage(charSprite(r.q.look, 3, 0), x + 1 + wob, y - 26 + tilt);
+    R(x, y - 6 + tilt, 17, 5, r.col); R(x, y - 6 + tilt, 17, 1, "#ffffff66"); R(x + 15, y - 9 + tilt, 3, 4, r.col);
+    R(x - 1, y + tilt, 20, 1, "#6a4a30"); R(x + 18, y - 2 + tilt, 1, 2, "#6a4a30");
+    if (r.q.me) { R(x + 7, y - 30, 3, 3, "#ffd84a"); R(x + 8, y - 27, 1, 1, "#ffd84a"); }
+    if (r.sayT > now) g.drawImage(iconSprite(r.say, 10), x + 17, y - 30);
+  };
   const paint = now => {
     g.setTransform(2, 0, 0, 2, 0, 0);
-    const cam = Math.max(0, Math.min(RACE_LEN + 60 - 200, mine.x - 60));
-    R(0, 0, 200, 100, "#cfe6f4"); R(0, 0, 200, 14, "#f4f8ff"); // 얼음판과 눈 둑
-    for (let i = 0; i < 12; i++) { const tx = (i * 53 - cam * .6) % 220; R((tx + 220) % 220 - 10, 4 + (i * 7) % 8, 6, 2, "#dfe9f5"); }
-    for (let x = -((cam * .6) % 40); x < 200; x += 40) { const tx = x + 12; R(tx, 5, 1, 6, "#8a5c38"); R(tx - 3, 2, 7, 4, "#5fa86a"); R(tx - 2, 0, 5, 3, "#fff"); } // 둑 위 작은 나무
-    for (let l = 0; l < 4; l++) R(0, laneY(l) + 3, 200, 1, "#b6d4ea");
-    for (let i = 0; i < 30; i++) { const sx = ((i * 71) % (RACE_LEN + 200)) - cam; if (sx > -8 && sx < 208) R(sx, 22 + (i * 29) % 76, 5, 1, "#eef6fd"); } // 얼음 결
-    const sx = 20 - cam; R(sx, 18, 2, 82, "#fff"); // 출발선
-    const fx = 20 + RACE_LEN - cam; for (let y = 18; y < 100; y += 4) { R(fx, y, 2, 2, (y / 4) % 2 ? "#333" : "#fff"); R(fx + 2, y, 2, 2, (y / 4) % 2 ? "#fff" : "#333"); R(fx, y + 2, 2, 2, (y / 4) % 2 ? "#fff" : "#333"); R(fx + 2, y + 2, 2, 2, (y / 4) % 2 ? "#333" : "#fff"); }
-    R(fx - 1, 8, 6, 10, "#e0483e"); R(fx + 5, 9, 8, 5, "#ffd84a"); // 결승 깃발
-    [...racers].sort((a, b) => a.lane - b.lane).forEach(r => {
-      const x = Math.round(20 + r.x - cam - 14), yb = laneY(r.lane), wob = r.slip > 0 ? Math.round(Math.sin(now * 30) * 2) : 0;
-      if (r.v > 30 && st !== "count") for (let k = 0; k < 3; k++) R(x - 2 - ((now * 60 + k * 5) % 12), yb - 1 - (k % 2) * 2, 2, 2, "#ffffff");
-      R(x + 1, yb, 18, 2, "#00000022");
-      g.drawImage(charSprite(r.q.look, 3, 0), x + 1 + wob, yb - 26);
-      R(x, yb - 6, 17, 5, r.col); R(x, yb - 6, 17, 1, "#ffffff66"); R(x + 15, yb - 9, 3, 4, r.col); // 썰매
-      R(x - 1, yb, 20, 1, "#6a4a30"); R(x + 18, yb - 2, 1, 2, "#6a4a30");
-      if (r.q.me) { R(x + 7, yb - 25, 3, 3, "#ffd84a"); R(x + 8, yb - 22, 1, 1, "#ffd84a"); }
-      if (r.sayT > now) g.drawImage(iconSprite(r.say, 10), x + 17, yb - 27);
-    });
+    R(0, 0, VW, VH, "#f4f8ff"); // 깊은 눈
+    for (let i = 0; i < 40; i++) { const sx = ((i * 97 - camX * .9) % (VW + 20) + VW + 20) % (VW + 20) - 10; R(sx, (i * 37) % VH, 3, 1, "#dfe8f4"); }
+    for (let sx = 0; sx < VW; sx += 2) { const wx = sx + camX, y = cy(wx); R(sx, y - HALF, 2, HALF * 2, "#d4e6f6"); R(sx, y - HALF, 2, 2, "#b8d2ea"); R(sx, y + HALF - 2, 2, 2, "#b8d2ea"); } // 다져진 눈길
+    for (let sx = -((camX) % 24); sx < VW; sx += 24) { const wx = sx + camX, y = cy(wx); R(sx, y - HALF - 6, 1, 6, "#e0483e"); R(sx, y + HALF, 1, 6, "#3a8ee0"); } // 깃발 기둥
+    const sxS = 20 - camX; if (sxS > -4) R(sxS, cy(20) - HALF, 2, HALF * 2, "#fff");
+    const fx = RACE_LEN - camX; if (fx > -8 && fx < VW + 8) { const fy = cy(RACE_LEN); for (let y = fy - HALF; y < fy + HALF; y += 4) { const a = (y / 4) % 2 ? "#333" : "#fff", b = (y / 4) % 2 ? "#fff" : "#333"; R(fx, y, 2, 2, a); R(fx + 2, y, 2, 2, b); R(fx, y + 2, 2, 2, b); R(fx + 2, y + 2, 2, 2, a); } R(fx - 1, fy - HALF - 12, 2, 12, "#8a5c38"); R(fx + 1, fy - HALF - 12, 9, 6, "#ffd84a"); }
+    const ents = [];
+    for (const t of trees) { const sx = t.x - camX; if (sx > -12 && sx < VW + 12) ents.push({ y: t.y, f: () => { R(sx - 1, t.y - 3, 2, 4, "#8a5c38"); R(sx - 6, t.y - 9, 12, 6, "#3f8a4a"); R(sx - 4, t.y - 14, 8, 6, "#4f9a55"); R(sx - 2, t.y - 18, 4, 5, "#5faa62"); R(sx - 3, t.y - 14, 6, 1, "#fff"); R(sx - 5, t.y - 9, 10, 1, "#fff"); } }); }
+    for (const t of things) { if (t.got) continue; const sx = t.x - camX; if (sx > -12 && sx < VW + 12) { const bob = t.k === "⭐" || t.k === "🪙" ? Math.round(Math.sin(now * 5 + t.x) * 1.5) : 0; ents.push({ y: t.y, f: () => { if (t.k !== "🪙") R(sx - 6, t.y, 12, 2, "#00000018"); g.drawImage(iconSprite(t.k, t.k === "🪙" ? 9 : 13), Math.round(sx - (t.k === "🪙" ? 4 : 6)), t.y - (t.k === "🪙" ? 10 : 13) + bob); } }); } }
+    for (const r of racers) { const sx = Math.round(r.x - camX + PX - 14); if (sx > -30 && sx < VW + 10) ents.push({ y: r.y, f: () => { if (r.v > 40 && st !== "count") for (let k = 0; k < 3; k++) R(sx - 2 - ((now * 60 + k * 5) % 12), r.y - 1 - (k % 2) * 2, 2, 2, boost > 0 && r.q.me ? "#ffd84a" : "#fff"); sled(r, sx, Math.round(r.y), now, 0); } }); }
+    ents.sort((a, b) => a.y - b.y).forEach(e => e.f());
+    if (aim !== null) { R(PX - 30, aim, 4, 1, "#ffd84a88"); }
     // 위쪽 작은 지도
-    R(40, 1, 120, 3, "#ffffffaa"); racers.forEach(r => R(40 + Math.min(1, r.x / RACE_LEN) * 116, r.q.me ? 0 : 1, r.q.me ? 4 : 3, r.q.me ? 5 : 3, r.col));
-    g.setTransform(1, 0, 0, 1, 0, 0); g.font = "bold 13px sans-serif"; g.textAlign = "center";
-    g.font = "bold 12px sans-serif"; racers.forEach(r => { const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = (20 + r.x - cam - 16) * 2 - w / 2, y = laneY(r.lane) * 2 - 4; g.fillStyle = "#00000077"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }); // 이름표는 썰매 뒤에
-    if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 64px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "출발!"; g.strokeText(s, 200, 120); g.fillText(s, 200, 120); }
+    R(100, 2, 120, 4, "#00000022"); R(218, 1, 2, 6, "#333"); racers.forEach(r => R(100 + Math.min(1, r.x / RACE_LEN) * 116, r.q.me ? 0 : 2, r.q.me ? 4 : 3, r.q.me ? 7 : 3, r.col));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = "center"; g.font = "bold 12px sans-serif";
+    for (const r of racers) { const sx = (r.x - camX + PX - 14) * 2; if (sx < -60 || sx > VW * 2 + 60) continue; const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = sx - 6 - w / 2, y = r.y * 2 - 4; g.fillStyle = "#00000066"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }
+    g.textAlign = "left"; g.font = "bold 16px sans-serif"; g.fillStyle = "#2a3a5a"; g.fillText(`🪙 ${coins}`, 10, 22); if (boost > 0) { g.fillStyle = "#e08a00"; g.fillText("⭐ 쌩쌩!", 10, 44); }
+    g.textAlign = "center";
+    if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 64px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "출발!"; g.strokeText(s, VW, VH + 20); g.fillText(s, VW, VH + 20); }
   };
   const step = now => {
     const dt = Math.min(.05, now - last); last = now;
-    if (st === "count" && now - t0 >= 3) { st = "go"; Sound.fx("level"); msg.textContent = "톡톡톡! 빨리 눌러요!"; }
+    if (st === "count" && now - t0 >= 3) { st = "go"; Sound.fx("level"); msg.textContent = "출발! 눈길을 따라 조종해요!"; }
     if (st === "count" && Math.floor(now - t0) !== Math.floor(now - t0 - dt)) Sound.fx("blip");
+    boost = Math.max(0, boost - dt); spin = Math.max(0, spin - dt);
     if (st === "go" || st === "end") for (const r of racers) {
-      if (r.done) { r.v *= Math.exp(-3 * dt); r.x += r.v * dt; continue; }
-      if (r.q.me) r.v *= Math.exp(-1.1 * dt);
-      else {
-        let target = r.base + Math.sin(now * 1.3 + r.ph) * 8;
+      if (r.done) { r.v *= Math.exp(-2.5 * dt); r.x += r.v * dt; continue; }
+      if (r.q.me) {
+        let s = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+        if (aim !== null) { const d = aim - r.y; s = Math.abs(d) < 3 ? 0 : Math.sign(d) * Math.min(1, Math.abs(d) / 12); }
+        if (spin > 0) s = 0;
+        r.y = Math.max(20, Math.min(VH - 6, r.y + s * 78 * dt)); steer = s;
+        const off = Math.abs(r.y - cy(r.x)) > HALF;
+        const target = spin > 0 ? 12 : boost > 0 ? 140 : off ? 45 : 96;
+        r.v += (target - r.v) * Math.min(1, dt * (boost > 0 ? 4 : 1.6));
+        if (off && Math.random() < dt * 2) { msg.textContent = "눈길 밖은 푹푹 빠져서 느려요! 하얀 길로!"; }
+        for (const t of things) {
+          if (t.got || Math.abs(t.x - r.x) > 11 || Math.abs(t.y - r.y) > (t.k === "🪙" ? 9 : 8)) continue;
+          if (t.k === "🪙") { t.got = 1; coins++; Sound.fx("coin"); }
+          else if (t.k === "⭐") { t.got = 1; boost = 1.8; Sound.fx("jump"); r.say = "⭐"; r.sayT = now + 1; msg.textContent = "⭐ 쌩쌩! 빨라졌어요!"; }
+          else if (spin <= 0 && boost <= 0) { t.got = 1; spin = .7; hits++; r.v *= .35; Sound.fx("boing"); r.say = "💫"; r.sayT = now + .9; msg.textContent = t.k === "⛄" ? "앗, 눈사람에 쿵! 괜찮아, 다시 출발!" : "앗, 바위에 쿵! 괜찮아, 다시 출발!"; }
+          else if (boost > 0) { t.got = 1; Sound.fx("toss"); } // 부스터 중에는 튕겨 낸다
+        }
+      } else { // 컴퓨터가 조종하는 친구: 앞을 보고 피하고, 별을 먹고, 가끔은 못 피해서 쿵!
+        let ty = cy(r.x + 30) + r.lane * .7;
+        if (r.slip <= 0) for (const t of things) {
+          if (t.got || t.k === "🪙" || t.x < r.x + 4 || t.x > r.x + 70 || r.hit.has(t)) continue;
+          if (!r.saw.has(t)) r.saw.set(t, Math.random() < (t.k === "⭐" ? .5 : r.skill)); // 알아챘나?
+          if (!r.saw.get(t)) continue;
+          if (t.k === "⭐") { ty = t.y; break; }
+          if (Math.abs(t.y - ty) < 15) { ty = t.y + (ty >= t.y ? 17 : -17); break; }
+        }
+        const s = r.slip > 0 ? 0 : Math.max(-1, Math.min(1, (ty - r.y) / 10));
+        r.y = Math.max(20, Math.min(VH - 6, r.y + s * 70 * dt));
+        const off = Math.abs(r.y - cy(r.x)) > HALF;
+        let target = r.slip > 0 ? 12 : r.boost > 0 ? 128 : off ? 45 : r.base + Math.sin(now * 1.3 + r.ph) * 5;
         const gap = r.x - mine.x;
-        if (gap > 40) target *= .72; else if (gap > 15) target *= .88; else if (gap < -120) target *= 1.15; // 너무 멀어지지 않게
-        if (r.slip > 0) { r.slip -= dt; target = 8; } else if (Math.random() < dt * .09 && r.x > 60 && r.x < RACE_LEN - 60) { r.slip = .7; r.say = pick(["💫", "😵", "😅"]); r.sayT = now + 1; } // 어이쿠, 미끄러졌다!
+        if (r.boost <= 0 && r.slip <= 0) { if (gap > 70) target *= .7; else if (gap > 25) target *= .88; else if (gap < -180) target *= 1.2; } // 너무 멀어지지 않게
+        r.slip = Math.max(0, r.slip - dt); r.boost = Math.max(0, r.boost - dt);
         r.v += (target - r.v) * Math.min(1, dt * 1.6);
+        for (const t of things) { // 친구들은 물건을 없애지 않는다 (내 몫은 그대로)
+          if (t.got || t.k === "🪙" || r.hit.has(t) || Math.abs(t.x - r.x) > 11 || Math.abs(t.y - r.y) > 8) continue;
+          r.hit.add(t);
+          if (t.k === "⭐") { r.boost = 1.5; r.say = "⭐"; r.sayT = now + 1; }
+          else if (r.boost <= 0) { r.slip = .7; r.v *= .35; r.say = pick(["💫", "😵", "😅"]); r.sayT = now + 1; }
+        }
       }
       r.x += r.v * dt;
       if (r.x >= RACE_LEN) { r.done = 1; order.push(r); if (!r.q.me) { r.say = order.length === 1 ? "🏆" : "🎉"; r.sayT = now + 2; } }
     }
+    camX = mine.x;
     if (mine.done && st === "go") { st = "end"; t0 = now; const k = order.indexOf(mine); msg.textContent = k === 0 ? "🏆 1등으로 들어왔어요!" : `🏁 ${k + 1}등으로 들어왔어요!`; Sound.fx(k === 0 ? "level" : "good"); }
     info.textContent = st === "count" ? "준비~" : `${Math.min(100, Math.round(mine.x / RACE_LEN * 100))}%`;
   };
   const loop = () => { if (!alive) return; const now = performance.now() / 1000; step(now); paint(now); requestAnimationFrame(loop); }; loop();
   msg.textContent = "준비… 곧 출발해요!";
-  const push = document.createElement("button"), stop = document.createElement("button");
-  push.textContent = "🛷 밀기!"; stop.textContent = "그만하기";
-  const tapIt = e => { if (e) e.preventDefault(); if (st !== "go" || mine.done) return; taps++; mine.v = Math.min(150, mine.v + 24); if (taps % 2) Sound.fx("move"); };
-  push.addEventListener("pointerdown", tapIt); push.onclick = e => { if (e.detail === 0) tapIt(); }; // 마우스·손가락은 누르는 순간, 키보드(스페이스)는 click
-  let quit = false;
-  const over = new Promise(res => { stop.onclick = () => { quit = true; res(); }; const chk = setInterval(() => { if (!alive || (st === "end" && performance.now() / 1000 - t0 > 1.6)) { clearInterval(chk); res(); } }, 100); });
-  row.replaceChildren(push, stop); setNav([push, stop], 2, () => { quit = true; stop.onclick(); });
-  try { await over; } finally { alive = false; nav = null; box.classList.add("hide"); box.classList.remove("race"); }
+  const upB = document.createElement("button"), dnB = document.createElement("button"), stop = document.createElement("button");
+  upB.textContent = "▲ 위로"; dnB.textContent = "▼ 아래로"; stop.textContent = "그만하기"; upB.className = dnB.className = "steer";
+  hold(upB, -1); hold(dnB, 1);
+  let quit = false, stopIt;
+  const over = new Promise(res => { stopIt = () => { quit = true; res(); }; stop.onclick = stopIt; const chk = setInterval(() => { if (!alive || (st === "end" && performance.now() / 1000 - t0 > 1.6)) { clearInterval(chk); res(); } }, 100); });
+  row.replaceChildren(upB, dnB, stop); setNav([stop], 1, stopIt);
+  try { await over; } finally { alive = false; nav = null; removeEventListener("keydown", onKey, true); removeEventListener("keyup", onKey, true); box.classList.add("hide"); box.classList.remove("race"); }
   if (quit && !mine.done) return say("🛷 썰매 경주", "다음에 또 같이 경주하자!");
   racers.filter(r => !r.done).sort((a, b) => b.x - a.x).forEach(r => order.push(r));
-  const rank = order.indexOf(mine), prize = RACE_PRIZE[rank];
+  const rank = order.indexOf(mine), prize = RACE_PRIZE[rank] + coins;
   S.coin += prize; S.races = (S.races || 0) + 1; if (rank === 0) S.raceWins = (S.raceWins || 0) + 1; hud(); save(); raceRest = tNow + RACE_REST;
   setTimeout(() => Sound.fx("coin"), 300);
   const board = order.map((r, i) => `${["🥇", "🥈", "🥉"][i] || "🏅"} ${i + 1}등 ${r.q.name}`).join("\n");
-  const win = order[0].q;
-  await say("🏁 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 정말 빨랐어요! 🏆\n용돈 ${won(prize)}을 받았어요!` : `${win.name}: "${ME.call}, 정말 잘 달렸어!\n다음엔 네가 1등일지도 몰라!"\n\n같이 달려서 용돈 ${won(prize)}을 받았어요!`);
+  const got = `용돈 ${won(RACE_PRIZE[rank])}${coins ? ` + 동전 ${won(coins)}` : ""}을 받았어요!`;
+  await say("🏁 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 정말 멋지게 조종했어요! 🏆\n${got}` : `${order[0].q.name}: "${ME.call}, 정말 잘 달렸어!\n다음엔 네가 1등일지도 몰라!"\n\n${got}`);
 }
 async function bag() {
   let i = 0;

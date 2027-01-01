@@ -84,8 +84,9 @@
   #fish .row { display:flex; gap:.6rem; } #fish .row button { flex:1; text-align:center; font-size:1.3rem; padding:.7rem; }
   #fish .row button:first-child { background:#2c6a48; border-color:#b6ffc0; }
   #fish .back { position:static; margin-right:.8rem; font-size:.95rem; }
-  #fish.race canvas { max-width:calc(52vh * 2); max-width:calc(52dvh * 2); } #fish.race .msg { min-height:1.6rem; font-size:1.1rem; }
-  #fish.race .row button:first-child { background:#2a5a9a; border-color:#bfe0ff; font-size:1.5rem; padding:.9rem; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  #fish.race canvas { max-width:calc(54vh * 16 / 9); max-width:calc(54dvh * 16 / 9); touch-action:none; } #fish.race .msg { min-height:1.6rem; font-size:1.05rem; }
+  #fish.race .row button.steer { background:#2a5a9a; border-color:#bfe0ff; font-size:1.4rem; padding:.75rem; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #fish.race .row button.steer.on { background:#4a8ae0; } #fish.race .row button:last-child { flex:.6; }
   #panel .back { position:static; margin-right:.8rem; font-size:.95rem; }
   #title .box { position:relative; }
   #panel .letter { position:relative; background:#fff8ec; color:#4a3428; border-radius:.4rem; padding:.7rem 1rem .6rem 3.4rem; margin-bottom:.6rem; text-align:left; background-image:repeating-linear-gradient(transparent 0 1.55em, #f0dcc4 1.55em calc(1.55em + 1px)); }
