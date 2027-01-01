@@ -2267,7 +2267,8 @@ function omokOnline(host) {
       if (!m || m.t !== key) { if (!done) { v.say("놀이가 끝났어요."); finish(started ? "q" : null); } return; }
       if (!started) { if (m.g && m.s === 1) { started = true; v.say(""); $("#panel h2 span").textContent = `${ME.name} ⚫ : ⚪ ${m.gn || "친구"}`; Sound.fx("level"); apply(m.mv || ""); } else { v.say(`친구를 기다리고 있어요… (${Math.max(0, 60 - Math.round((Date.now() - t0) / 1000))}초)  뒤로를 누르면 취소해요`); if (Date.now() - t0 > 60000) { Net.setMatch(null); toast("아무도 들어오지 않았어요"); finish(null); } } return; }
       if (m.s === 2 && m.w === myPid && !done) return finish("f"); // 친구가 그만뒀다
-      apply(m.mv || "");
+      const cnt = x => x ? x.split(",").length : 0;
+      if (cnt(m.mv) >= cnt(mv)) apply(m.mv || ""); // 서버가 아직 내 수를 받기 전이면 옛 판으로 돌아가지 않는다
       const foe = foeId(); if (foe && !Net.list().some(q => q.id === foe)) { goneT = goneT || Date.now(); if (Date.now() - goneT > 8000) { Net.patchMatch({ s: 2, w: myPid }); finish("f"); } } else goneT = 0;
     }, 250);
     if (!host) apply((Net.match && Net.match.mv) || "");
