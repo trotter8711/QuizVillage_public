@@ -6,22 +6,28 @@
 //  데이터 모양: /rooms/{방 코드}/players/{기기마다 다른 id} = { n 이름, m 장소, x, y, d 방향, w 걷는 중, lk 모습, pt 펫, j 점프 횟수, e 이모티콘,
 //                                                          c 채팅, ci 채팅 번호, tr 술래잡기 판 번호, tc 잡은 수, t 시각 }
 //              /rooms/{방 코드}/tag = { it 술래 id, s 시작 시각, d 몇 초, at 술래가 바뀐 시각 }  (같이 술래잡기)
+//              /rooms/{방 코드}/letters/{편지 id} = { n 보낸 사람, c 내용, s 스티커, p 보낸 기기 id, t 시각 }  (하늘이 방 편지함)
 // ───────────────────────────────────────────────
 const ONLINE_URL = "https://quizvillage-cde7e-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const Net = (() => {
-  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null;
+  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {};
   const players = {}; // id → { d: 받은 데이터, seen: 마지막으로 소식이 온 시각 }
   const url = p => `${base}/rooms/${room}/${p}.json`;
   function apply(path, data, merge) {
     const all = path.split("/").filter(Boolean);
     if (!all.length) { // 방 전체: 처음 들어왔을 때
       if (merge) { for (const k in data || {}) apply("/" + k, data[k], true); return; }
-      tag = data && data.tag || null; return applyPlayers([], data && data.players, false, true);
+      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; return applyPlayers([], data && data.players, false, true);
     }
     if (all[0] === "tag") { // 술래잡기 판
       if (all.length === 1) tag = data ? (merge && tag ? { ...tag, ...data } : data) : null;
       else { tag = tag || {}; tag[all[1]] = data; }
+      return;
+    }
+    if (all[0] === "letters") { // 편지함
+      if (all.length === 1) { if (!merge) letters = {}; for (const [k, v] of Object.entries(data || {})) if (v) letters[k] = v; else delete letters[k]; }
+      else if (all.length === 2) { if (data) letters[all[1]] = merge && letters[all[1]] ? { ...letters[all[1]], ...data } : data; else delete letters[all[1]]; }
       return;
     }
     if (all[0] === "players") applyPlayers(all.slice(1), data, merge, false);
@@ -50,7 +56,7 @@ const Net = (() => {
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
     if (room && base) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }); } catch (e) { }
-    room = ""; status = "off"; tag = null; for (const k in players) delete players[k];
+    room = ""; status = "off"; tag = null; letters = {}; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
     stop(); base = b.replace(/\/+$/, ""); room = r; pid = id; getState = fn; status = "connecting"; last = "";
@@ -74,6 +80,13 @@ const Net = (() => {
       if (!room) return false; const body = v && Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === true ? { ".sv": "timestamp" } : x]));
       try { const r = await fetch(`${base}/rooms/${room}/tag.json`, { method: body ? "PUT" : "DELETE", body: body ? JSON.stringify(body) : undefined }); if (r.ok) { tag = body ? await r.json() : null; } return r.ok; } catch (e) { return false; }
     },
+    // 편지함: 오래된 편지부터
+    get letters() { return Object.entries(letters).filter(([, v]) => v && typeof v.c === "string").map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.t || 0) - (b.t || 0)); },
+    async sendLetter(v) {
+      if (!room) return false;
+      try { const r = await fetch(url("letters"), { method: "POST", body: JSON.stringify({ ...v, p: pid, t: { ".sv": "timestamp" } }) }); if (r.ok) { const k = (await r.json()).name; if (k) letters[k] = { ...v, p: pid, t: Date.now() + offset }; } return r.ok; } catch (e) { return false; }
+    },
+    async delLetter(id) { if (!room) return false; try { const r = await fetch(url("letters/" + id), { method: "DELETE" }); if (r.ok) delete letters[id]; return r.ok; } catch (e) { return false; } },
     // 7초 넘게 소식이 없는 사람은 나간 것으로 본다
     list() { const now = Date.now(); return Object.entries(players).filter(([, p]) => now - p.seen < 7000 && p.d && typeof p.d.x === "number").map(([id, p]) => ({ id, ...p.d, _seen: p.seen })); },
   };

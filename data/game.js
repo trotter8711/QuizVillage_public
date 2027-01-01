@@ -283,14 +283,14 @@ function lookAt(x, y) {
     if (h) return { h, x, y, name: h.name, act: "들어가기" };
     if (isNight()) return null; // 밤에는 마을 친구들도 모두 집에 갔다
     const q = PEOPLE.find(q => q.room === "town" && q.x === x && q.y === y); if (q) return person(q, x, y);
-    if (town.kind[at(x, y)] === "w") return { x, y, name: "연못", act: "들여다보기", say: "물고기들이 헤엄치고 있어. 뻐끔뻐끔!" };
+    if (town.kind[at(x, y)] === "w") return { race: 1, x, y, name: "꽁꽁 언 연못", act: "썰매 경주" };
     if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { x, y, name: "소원 분수", act: "소원 빌기", say: "퀴즈를 많이 맞히게 해 주세요!\n…퐁당! 왠지 좋은 일이 생길 것 같아." };
     const pi = PLOTS.findIndex(([a, b]) => a === x && b === y); if (pi >= 0) return plotTarget(pi, x, y);
     const dc = town.decos.find(d => d.x === x && d.y === y);
     if (dc) return { x, y, ...{
       "🎄": { name: "크리스마스 트리", say: ["반짝반짝 크리스마스 트리!\n꼭대기 별이 마을을 환하게 비춰.", "트리 아래에 선물이 잔뜩!\n산타 할아버지가 벌써 다녀가셨나?"] },
       "⛄": { name: "눈사람", act: "인사하기", say: ["안녕, 눈사람! 당근 코가 멋지다!\n…눈사람이 웃은 것 같아!", "누가 만든 눈사람일까?\n목도리까지 둘러 줬네. 따뜻하겠다!", "눈사람 손이 나뭇가지야.\n추워도 씩씩하게 마을을 지켜 주고 있어!"] },
-      "🛷": { name: "썰매", say: ["빨간 썰매다!\n언덕에서 쌩~ 타면 정말 신나겠다!"] },
+      "🛷": { name: "썰매", act: "썰매 경주", race: 1, say: undefined },
       "🎁": { name: "선물 상자", say: ["'메리 크리스마스!'라고 쓰여 있어.\n무엇이 들어 있을까? 두근두근!"] },
     }[dc.e] };
     if ((x === 35 && y === 40) || (x === 36 && y === 41)) return { x, y, name: "공룡 화석", act: "살펴보기", say: "우아, 아주아주 오래된 공룡의 흔적이야!" };
@@ -304,6 +304,7 @@ function lookAt(x, y) {
     if (t.pig) return { pig: 1, x, y, name: "돼지저금통", act: "열어보기" };
     if (t.closet) return { closet: 1, x, y, name: t.name, act: "옷 고르기", hy: t.y };
     if (t.bath) return { bath: 1, x, y, name: t.name, act: "목욕하기", hy: t.y };
+    if (t.letter) return { letter: 1, x, y, name: t.name, act: "편지 보기", hy: t.y - (t.top ? 1 : 0) };
     if (t.name) return { x, y, name: t.name, act: t.act || "살펴보기", say: t.say, hy: t.y - (t.top ? 1 : 0) };
   }
   return null;
@@ -584,7 +585,7 @@ function askName(box, cur, cancel, xButton = true) {
 
 const KEYDIR = { ArrowDown: 0, KeyS: 0, ArrowLeft: 1, KeyA: 1, ArrowUp: 2, KeyW: 2, ArrowRight: 3, KeyD: 3 };
 addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") return; // 이름을 쓰는 중
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return; // 이름·편지를 쓰는 중
   Sound.init(); if (touch) setTouch(false);
   const d = KEYDIR[e.code], okKey = e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter" || e.code === "KeyZ", esc = e.code === "Escape" || e.code === "KeyX" || e.code === "Backspace";
   if (d !== undefined || okKey || esc) e.preventDefault();
@@ -1279,6 +1280,101 @@ function chatPanel() {
     setNav(btns, cols, done, 0);
   });
 }
+// ───────── 편지함 (하늘이 방) ─────────
+// 같이 놀기에서 같은 방 코드로 들어온 사람끼리 편지를 남기고 읽어요. 편지는 그 방 코드에만 저장돼요
+const SEEN_KEY = "quiz-village-letters", LETTER_MAX = 100, LETTER_KEEP = 30;
+const LETTER_STICKERS = ["💌", "❤️", "🌟", "🎄", "🌈", "🐶", "🍰", "🎁"];
+const LETTER_QUICK = ["사랑해요!", "보고 싶어요!", "같이 놀자!", "오늘도 고마워!", "최고야! 👍", "잘 자~ 🌙"];
+const seenLetters = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch (e) { return []; } };
+function markSeen(id) { const s = seenLetters(); if (s.includes(id)) return; s.push(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify(s.slice(-200))); } catch (e) { } }
+const unreadLetters = () => { const s = seenLetters(); return Net.letters.filter(l => l.p !== myPid && !s.includes(l.id)); };
+function cleanLetter(t) {
+  return String(t || "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, LETTER_MAX).replace(BAD_WORDS, m => "♡".repeat(m.replace(/\s/g, "").length));
+}
+async function letterBox() {
+  if (!Net.room) return say("💌 편지함", "같이 놀기에서 방 코드로 들어가면\n가족과 친구가 여기에 편지를 남길 수 있어요!", "메뉴 → 👫 같이 놀기에서 방 코드를 넣어 보세요.\n같은 방 코드로 들어온 사람은 모두 편지를 읽을 수 있어요.");
+  for (;;) {
+    const L = Net.letters, nNew = unreadLetters().length;
+    const r = await ask("💌 편지함", L.length ? `${Net.room} 방 편지함에 편지가 ${L.length}통 있어요.${nNew ? `\n읽지 않은 편지가 ${nNew}통 있어요! 💌` : ""}` : `${Net.room} 방 편지함이 비어 있어요.\n첫 편지를 써 볼까요?`, ["📖 편지 읽기", "✏️ 편지 쓰기", "닫기"]);
+    if (r === 0) { if (L.length) await readLetters(); else await say("💌 편지함", "아직 편지가 없어요.\n같은 방 친구가 편지를 쓰면 여기에 와요!"); }
+    else if (r === 1) await writeLetter();
+    else return;
+  }
+}
+function readLetters() {
+  return new Promise(res => {
+    const p = $("#panel"); let i = -1;
+    const show = () => {
+      const L = Net.letters.slice().reverse(); // 새 편지부터
+      if (!L.length) return close();
+      if (i < 0) { const un = unreadLetters(); i = un.length ? L.findIndex(l => l.id === un[un.length - 1].id) : 0; } // 읽지 않은 편지가 있으면 그것부터
+      i = Math.max(0, Math.min(i, L.length - 1));
+      const l = L[i], fresh = !seenLetters().includes(l.id) && l.p !== myPid; markSeen(l.id);
+      const d = l.t ? new Date(l.t) : null, when = d ? `${d.getMonth() + 1}월 ${d.getDate()}일` : "";
+      p.classList.remove("hide");
+      p.innerHTML = `<h2><div>💌 편지</div><span></span></h2><div class="letter"><div class="stk"></div><div class="body"></div><div class="from"></div></div><div class="grid quick"></div>`;
+      p.querySelector("h2 span").textContent = `${L.length}통 중 ${i + 1}번째${fresh ? " · 새 편지!" : ""}`;
+      p.querySelector(".stk").textContent = l.s || "💌"; p.querySelector(".body").textContent = l.c;
+      p.querySelector(".from").textContent = `— ${l.n || "누군가"}${l.p === myPid ? " (내가 쓴 편지)" : ""}${when ? " · " + when : ""}`;
+      const g = p.querySelector(".quick"), btns = [], card = (t, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = t; b.onclick = fn; g.append(b); btns.push(b); return b; };
+      card("◀ 새 편지", () => { Sound.fx("move"); i--; show(); }).disabled = i === 0;
+      card("옛 편지 ▶", () => { Sound.fx("move"); i++; show(); }).disabled = i >= L.length - 1;
+      card("🔊 읽어 줘", () => Sound.speak(`${l.n}의 편지. ${l.c}`));
+      card("🗑️ 버리기", async () => {
+        nav = null; p.classList.add("hide");
+        if (await ask("🗑️ 편지 버리기", "이 편지를 버릴까요?\n같은 방 사람들 모두에게서 사라져요.", ["버릴래요", "그냥 둘래요"], 1) === 0) {
+          if (await Net.delLetter(l.id)) { Sound.fx("toss"); toast("편지를 버렸어요"); } else toast("인터넷 연결을 확인해 주세요");
+        }
+        show();
+      });
+      card("닫기", close);
+      g.style.gridTemplateColumns = `repeat(${portrait() ? 3 : 5},1fr)`;
+      setNav(btns, portrait() ? 3 : 5, close, btns.findIndex(b => !b.disabled));
+      if (fresh) Sound.speak(`${l.n}의 편지. ${l.c}`);
+    };
+    const close = () => { nav = null; p.classList.add("hide"); Sound.fx("back"); res(); };
+    show();
+  });
+}
+function writeLetter() {
+  return new Promise(res => {
+    const p = $("#panel"); p.classList.remove("hide"); let stk = LETTER_STICKERS[0];
+    p.innerHTML = `<h2><div>✏️ 편지 쓰기</div><span></span></h2><div class="letter write"><div class="stk"></div><textarea></textarea></div><div class="grid quick stks"></div><div class="grid quick words"></div><div class="grid quick acts"></div><div class="foot"></div>`;
+    p.querySelector("h2 span").textContent = `방 ${Net.room}`;
+    p.querySelector(".foot").textContent = `같은 방 코드로 들어온 사람은 모두 읽을 수 있어요. (${LETTER_MAX}자까지)`;
+    const t = p.querySelector("textarea"), sk = p.querySelector(".stk"), btns = [];
+    Object.assign(t, { maxLength: LETTER_MAX, placeholder: "하고 싶은 말을 써 보세요", spellcheck: false, rows: 3 }); sk.textContent = stk;
+    const card = (box, txt, fn, cls) => { const b = document.createElement("button"); b.className = "card " + (cls || ""); b.textContent = txt; b.onclick = fn; p.querySelector(box).append(b); btns.push(b); return b; };
+    LETTER_STICKERS.forEach(e => card(".stks", e, () => { stk = e; sk.textContent = e; Sound.fx("ok"); }, "emo"));
+    LETTER_QUICK.forEach(w => card(".words", w, () => { const v = t.value ? t.value.replace(/\s*$/, " ") + w : w; t.value = v.slice(0, LETTER_MAX); Sound.fx("ok"); }));
+    const done = v => { nav = null; t.blur(); p.classList.add("hide"); res(v); };
+    let sending = false;
+    const send = card(".acts", "💌 보내기", async () => {
+      const c = cleanLetter(t.value); if (!c) { Sound.fx("bad"); toast("편지 내용을 써 주세요"); t.focus(); return; }
+      if (sending) return; sending = true; send.textContent = "보내는 중…";
+      const ok = await Net.sendLetter({ n: ME.name.slice(0, 12), c, s: stk });
+      sending = false; send.textContent = "💌 보내기";
+      if (!ok) { Sound.fx("bad"); p.querySelector(".foot").textContent = "편지를 보내지 못했어요. 인터넷 연결을 확인해 주세요.\n(계속 안 되면 어른이 Firebase 규칙을 새로 게시해야 해요)"; return; }
+      Sound.fx("mail"); toast("💌 편지를 보냈어요!");
+      const L = Net.letters; for (const old of L.slice(0, Math.max(0, L.length - LETTER_KEEP))) Net.delLetter(old.id); // 너무 많으면 오래된 편지부터 정리
+      done(true);
+    });
+    card(".acts", "그만두기", () => { Sound.fx("back"); done(false); });
+    p.querySelector(".stks").style.gridTemplateColumns = "repeat(8,1fr)";
+    p.querySelector(".words").style.gridTemplateColumns = `repeat(${portrait() ? 3 : 6},1fr)`;
+    p.querySelector(".acts").style.gridTemplateColumns = "repeat(2,1fr)";
+    setNav(btns, 8, () => done(false), btns.indexOf(send)); t.focus();
+  });
+}
+// 같은 방에서 새 편지가 오면 알려 준다
+let letterRoom = "", letterSeenN = -1;
+setInterval(() => {
+  if (!Net.room || Net.status !== "on" || P.map === "title") { if (!Net.room) letterRoom = ""; return; }
+  const n = unreadLetters().length;
+  if (letterRoom !== Net.room) { letterRoom = Net.room; letterSeenN = n; if (n) toast(`💌 읽지 않은 편지가 ${n}통 있어요! 내 방 편지함을 열어 봐요`); return; }
+  if (n > letterSeenN) toast("💌 새 편지가 왔어요! 내 방 편지함을 열어 봐요");
+  letterSeenN = n;
+}, 1500);
 function askCode(box, cur) {
   return new Promise(res => {
     const t = document.createElement("input"), ok = document.createElement("button"), x = document.createElement("button");
@@ -1392,6 +1488,8 @@ function interact() {
       await say("", "쿨쿨… 아, 잘 잤다!\n마을 친구들이 다시 퀴즈를 준비했어!");
     }
   });
+  else if (t.race) run(sledRace);
+  else if (t.letter) run(letterBox);
   else if (t.closet) run(closet);
   else if (t.bath) run(bath);
   else if (t.pig) run(async () => {
@@ -1796,6 +1894,94 @@ async function fishing(n) {
 async function checkFish() { // 물고기를 모두 낚으면 축하
   if (S.fishDone || FISH.some(f => !S.fish[f.id])) return; S.fishDone = true; Sound.fx("level");
   await say("낚시꾼 삼촌", `${ME.call}! 연못 친구들을 전부 만났구나!\n이제 진짜 낚시왕이야!`);
+}
+// ───────── 얼음 썰매 경주 (꽁꽁 언 연못) ─────────
+// 마을 친구 4명과 달리기. '밀기!'를 톡톡 누를수록 빨라지고, 친구들은 너무 앞서가면 살살 기다려 줘요 (어렵지 않게)
+const RACE_LEN = 640, RACE_REST = 40, RACE_PRIZE = [30, 20, 15, 10, 10];
+let raceRest = 0;
+async function sledRace() {
+  if (raceRest > tNow) return say("🛷 썰매 경주", "친구들이 숨을 고르고 있어요. 헥헥!\n조금 있다가 다시 경주하자!");
+  const pool = [...NPCS, ...KEEPERS, ...FOLK].filter(q => q.look && !q.icon).filter((q, i, a) => a.indexOf(q) === i);
+  const rivals = []; while (rivals.length < 4 && pool.length) rivals.push(pool.splice(rnd(pool.length), 1)[0]);
+  if (await ask("🛷 썰매 경주", `꽁꽁 언 연못에서 썰매 경주를 해요!\n오늘의 선수: ${rivals.map(q => q.name).join(", ")}`, ["출발 준비!", "다음에 할래요"]) !== 0) return;
+  await say("🛷 썰매 경주", ui("'밀기!' 버튼이나 스페이스바를 빠르게 톡톡 누르면\n썰매가 쌩쌩 달려요! 결승선까지 가 보자!", "'밀기!' 버튼을 빠르게 톡톡 누르면\n썰매가 쌩쌩 달려요! 결승선까지 가 보자!"));
+  const box = $("#fish"); box.classList.remove("hide"); box.classList.add("race");
+  box.innerHTML = `<h2><div>🛷 얼음 썰매 경주</div><span></span></h2><canvas width="400" height="200"></canvas><div class="msg"></div><div class="row"></div>`;
+  const c = box.querySelector("canvas"), g = c.getContext("2d"), msg = box.querySelector(".msg"), row = box.querySelector(".row"), info = box.querySelector("h2 span");
+  g.imageSmoothingEnabled = false;
+  const COLORS = ["#e0483e", "#3a8ee0", "#3fae5a", "#f0a030", "#a45ad8"];
+  const me = { look: myLook(), name: ME.name, me: 1 };
+  const racers = [me, ...rivals].map((q, i) => ({ q, lane: i, x: 0, v: 0, col: COLORS[i], base: 44 + Math.random() * 14, ph: Math.random() * 7, slip: 0, done: 0, say: "", sayT: 0 }));
+  // 내 자리는 가운데 줄
+  [racers[0].lane, racers[2].lane] = [racers[2].lane, racers[0].lane];
+  const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  let st = "count", t0 = performance.now() / 1000, last = t0, order = [], alive = true, taps = 0;
+  const mine = racers[0], laneY = l => 35 + l * 15; // 썰매 날이 닿는 줄 (가로 200 × 세로 100 을 두 배로 그린다)
+  const paint = now => {
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    const cam = Math.max(0, Math.min(RACE_LEN + 60 - 200, mine.x - 60));
+    R(0, 0, 200, 100, "#cfe6f4"); R(0, 0, 200, 14, "#f4f8ff"); // 얼음판과 눈 둑
+    for (let i = 0; i < 12; i++) { const tx = (i * 53 - cam * .6) % 220; R((tx + 220) % 220 - 10, 4 + (i * 7) % 8, 6, 2, "#dfe9f5"); }
+    for (let x = -((cam * .6) % 40); x < 200; x += 40) { const tx = x + 12; R(tx, 5, 1, 6, "#8a5c38"); R(tx - 3, 2, 7, 4, "#5fa86a"); R(tx - 2, 0, 5, 3, "#fff"); } // 둑 위 작은 나무
+    for (let l = 0; l < 4; l++) R(0, laneY(l) + 3, 200, 1, "#b6d4ea");
+    for (let i = 0; i < 30; i++) { const sx = ((i * 71) % (RACE_LEN + 200)) - cam; if (sx > -8 && sx < 208) R(sx, 22 + (i * 29) % 76, 5, 1, "#eef6fd"); } // 얼음 결
+    const sx = 20 - cam; R(sx, 18, 2, 82, "#fff"); // 출발선
+    const fx = 20 + RACE_LEN - cam; for (let y = 18; y < 100; y += 4) { R(fx, y, 2, 2, (y / 4) % 2 ? "#333" : "#fff"); R(fx + 2, y, 2, 2, (y / 4) % 2 ? "#fff" : "#333"); R(fx, y + 2, 2, 2, (y / 4) % 2 ? "#fff" : "#333"); R(fx + 2, y + 2, 2, 2, (y / 4) % 2 ? "#333" : "#fff"); }
+    R(fx - 1, 8, 6, 10, "#e0483e"); R(fx + 5, 9, 8, 5, "#ffd84a"); // 결승 깃발
+    [...racers].sort((a, b) => a.lane - b.lane).forEach(r => {
+      const x = Math.round(20 + r.x - cam - 14), yb = laneY(r.lane), wob = r.slip > 0 ? Math.round(Math.sin(now * 30) * 2) : 0;
+      if (r.v > 30 && st !== "count") for (let k = 0; k < 3; k++) R(x - 2 - ((now * 60 + k * 5) % 12), yb - 1 - (k % 2) * 2, 2, 2, "#ffffff");
+      R(x + 1, yb, 18, 2, "#00000022");
+      g.drawImage(charSprite(r.q.look, 3, 0), x + 1 + wob, yb - 26);
+      R(x, yb - 6, 17, 5, r.col); R(x, yb - 6, 17, 1, "#ffffff66"); R(x + 15, yb - 9, 3, 4, r.col); // 썰매
+      R(x - 1, yb, 20, 1, "#6a4a30"); R(x + 18, yb - 2, 1, 2, "#6a4a30");
+      if (r.q.me) { R(x + 7, yb - 25, 3, 3, "#ffd84a"); R(x + 8, yb - 22, 1, 1, "#ffd84a"); }
+      if (r.sayT > now) g.drawImage(iconSprite(r.say, 10), x + 17, yb - 27);
+    });
+    // 위쪽 작은 지도
+    R(40, 1, 120, 3, "#ffffffaa"); racers.forEach(r => R(40 + Math.min(1, r.x / RACE_LEN) * 116, r.q.me ? 0 : 1, r.q.me ? 4 : 3, r.q.me ? 5 : 3, r.col));
+    g.setTransform(1, 0, 0, 1, 0, 0); g.font = "bold 13px sans-serif"; g.textAlign = "center";
+    g.font = "bold 12px sans-serif"; racers.forEach(r => { const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = (20 + r.x - cam - 16) * 2 - w / 2, y = laneY(r.lane) * 2 - 4; g.fillStyle = "#00000077"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }); // 이름표는 썰매 뒤에
+    if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 64px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "출발!"; g.strokeText(s, 200, 120); g.fillText(s, 200, 120); }
+  };
+  const step = now => {
+    const dt = Math.min(.05, now - last); last = now;
+    if (st === "count" && now - t0 >= 3) { st = "go"; Sound.fx("level"); msg.textContent = "톡톡톡! 빨리 눌러요!"; }
+    if (st === "count" && Math.floor(now - t0) !== Math.floor(now - t0 - dt)) Sound.fx("blip");
+    if (st === "go" || st === "end") for (const r of racers) {
+      if (r.done) { r.v *= Math.exp(-3 * dt); r.x += r.v * dt; continue; }
+      if (r.q.me) r.v *= Math.exp(-1.1 * dt);
+      else {
+        let target = r.base + Math.sin(now * 1.3 + r.ph) * 8;
+        const gap = r.x - mine.x;
+        if (gap > 40) target *= .72; else if (gap > 15) target *= .88; else if (gap < -120) target *= 1.15; // 너무 멀어지지 않게
+        if (r.slip > 0) { r.slip -= dt; target = 8; } else if (Math.random() < dt * .09 && r.x > 60 && r.x < RACE_LEN - 60) { r.slip = .7; r.say = pick(["💫", "😵", "😅"]); r.sayT = now + 1; } // 어이쿠, 미끄러졌다!
+        r.v += (target - r.v) * Math.min(1, dt * 1.6);
+      }
+      r.x += r.v * dt;
+      if (r.x >= RACE_LEN) { r.done = 1; order.push(r); if (!r.q.me) { r.say = order.length === 1 ? "🏆" : "🎉"; r.sayT = now + 2; } }
+    }
+    if (mine.done && st === "go") { st = "end"; t0 = now; const k = order.indexOf(mine); msg.textContent = k === 0 ? "🏆 1등으로 들어왔어요!" : `🏁 ${k + 1}등으로 들어왔어요!`; Sound.fx(k === 0 ? "level" : "good"); }
+    info.textContent = st === "count" ? "준비~" : `${Math.min(100, Math.round(mine.x / RACE_LEN * 100))}%`;
+  };
+  const loop = () => { if (!alive) return; const now = performance.now() / 1000; step(now); paint(now); requestAnimationFrame(loop); }; loop();
+  msg.textContent = "준비… 곧 출발해요!";
+  const push = document.createElement("button"), stop = document.createElement("button");
+  push.textContent = "🛷 밀기!"; stop.textContent = "그만하기";
+  const tapIt = e => { if (e) e.preventDefault(); if (st !== "go" || mine.done) return; taps++; mine.v = Math.min(150, mine.v + 24); if (taps % 2) Sound.fx("move"); };
+  push.addEventListener("pointerdown", tapIt); push.onclick = e => { if (e.detail === 0) tapIt(); }; // 마우스·손가락은 누르는 순간, 키보드(스페이스)는 click
+  let quit = false;
+  const over = new Promise(res => { stop.onclick = () => { quit = true; res(); }; const chk = setInterval(() => { if (!alive || (st === "end" && performance.now() / 1000 - t0 > 1.6)) { clearInterval(chk); res(); } }, 100); });
+  row.replaceChildren(push, stop); setNav([push, stop], 2, () => { quit = true; stop.onclick(); });
+  try { await over; } finally { alive = false; nav = null; box.classList.add("hide"); box.classList.remove("race"); }
+  if (quit && !mine.done) return say("🛷 썰매 경주", "다음에 또 같이 경주하자!");
+  racers.filter(r => !r.done).sort((a, b) => b.x - a.x).forEach(r => order.push(r));
+  const rank = order.indexOf(mine), prize = RACE_PRIZE[rank];
+  S.coin += prize; S.races = (S.races || 0) + 1; if (rank === 0) S.raceWins = (S.raceWins || 0) + 1; hud(); save(); raceRest = tNow + RACE_REST;
+  setTimeout(() => Sound.fx("coin"), 300);
+  const board = order.map((r, i) => `${["🥇", "🥈", "🥉"][i] || "🏅"} ${i + 1}등 ${r.q.name}`).join("\n");
+  const win = order[0].q;
+  await say("🏁 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 정말 빨랐어요! 🏆\n용돈 ${won(prize)}을 받았어요!` : `${win.name}: "${ME.call}, 정말 잘 달렸어!\n다음엔 네가 1등일지도 몰라!"\n\n같이 달려서 용돈 ${won(prize)}을 받았어요!`);
 }
 async function bag() {
   let i = 0;
