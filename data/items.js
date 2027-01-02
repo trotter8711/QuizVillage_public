@@ -71,3 +71,15 @@ const ITEMS = {
     { id: "crown",  name: "황금 왕관",     price: 10000, sprite: "crown",  desc: "퀴즈 마을 최고의 보물!" },
   ],
 };
+
+// 다이애건 앨리 (호그와트 성 안) : 마법 지팡이와 빗자루. 마을 가게보다 두 배 넘게 비싸요
+//   speed : 빗자루를 타고 날 때 빠르기 (덤블도어 교수님께 받은 빗자루는 1.5)
+//   color : 빗자루 손잡이 색
+const MAGIC = [
+  { id: "wand",       shop: "wand",  name: "마법 지팡이", price: 4000,  icon: "🪄", desc: "지팡이가 주인을 고른대요. 마법 교실에서 주문을 배우려면 꼭 있어야 해요!" },
+  { id: "nimbus2000", shop: "broom", name: "님부스 2000", price: 6000,  icon: "🧹", speed: 1.8, color: "#7a4422", desc: "반짝반짝 윤이 나는 인기 빗자루. 덤블도어 빗자루보다 빨라요!" },
+  { id: "nimbus2001", shop: "broom", name: "님부스 2001", price: 9000,  icon: "🧹", speed: 2.1, color: "#2a1a14", desc: "님부스 2000보다 더 빠른 새 모델!" },
+  { id: "firebolt",   shop: "broom", name: "파이어볼트", price: 15000, icon: "🧹", speed: 2.5, color: "#4a2418", gold: true, desc: "세상에서 제일 빠른 빗자루. 바람처럼 날아요!" },
+];
+// 마법 교실에서 배우는 주문
+const SPELL = { id: "levi", name: "윙가르디움 레비오우사", price: 10000, icon: "🪶" };
