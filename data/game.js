@@ -1125,13 +1125,13 @@ function usePlot(i) {
 }
 async function plant(i) {
   const pick0 = await grid("씨앗 심기", "💰 " + won(S.coin), CROPS.map(c => { const n = S.seeds[c.id] || 0; return {
-    icon: itemIcon({ icon: c.icon }), name: c.name, sub: n ? `씨앗 ${n}개` : `${won(c.price)} · ${c.min}분`, cls: !n && S.coin < c.price ? "poor" : "",
+    icon: itemIcon({ icon: c.icon }), name: c.name, sub: n ? `씨앗 ${n}개` : `${won(c.price)} · ${c.min}분`, cls: !n && !canPay(c.price) ? "poor" : "",
     desc: `${c.name} 씨앗: ${n ? `가지고 있는 씨앗을 심어요 (${n}개)` : won(c.price)} · 물을 주면 ${c.min}분이면 다 자라요` }; }), 4, 0, "어떤 씨앗을 심을까요?");
   if (pick0 < 0) return;
   const c = CROPS[pick0];
   if (S.seeds[c.id]) S.seeds[c.id]--;
-  else if (S.coin < c.price) { Sound.fx("bad"); return say("", `${c.name} 씨앗을 사려면 ${won(c.price - S.coin)}이 더 필요해요.\n퀴즈를 풀어서 용돈을 모아 봐요!`); }
-  else S.coin -= c.price;
+  else if (!canPay(c.price)) { Sound.fx("bad"); return say("", `${c.name} 씨앗을 사려면 ${won(c.price - S.coin)}이 더 필요해요.\n퀴즈를 풀어서 용돈을 모아 봐요!`); }
+  else spend(c.price);
   hud(); Sound.fx("buy");
   S.plots[i] = { c: c.id, prog: 0, wet: false, t: Date.now(), told: false, gold: Math.random() < .05, big: c.id === "pumpkin" && Math.random() < .3 };
   await say("", `${c.name} 씨앗을 콕콕 심었어요! 🌱\n물을 주면 두 배로 빨리 자라요. 💧 표시가 보이면 또 물을 줘요!`);
@@ -1277,6 +1277,9 @@ function joinRoom(code) { S.room = code; Net.start(ONLINE_URL, code, myPid, mySt
 const OP_ROOM = "9999", OP_KEY = "hhethd";
 const nameKey = t => { let x = 2166136261; for (const c of String(t).trim()) { x ^= c.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; } return x.toString(36); };
 const OP = () => Net.room === OP_ROOM && nameKey(ME.name) === OP_KEY;
+// 물건값: 운영자는 돈과 상관없이 무엇이든 살 수 있고, 돈이 줄지 않는다
+const canPay = n => OP() || S.coin >= n;
+function spend(n) { if (OP()) { toast("🛠️ 운영자 모드: 돈을 내지 않았어요"); return; } S.coin -= n; }
 function leaveRoom() { Net.stop(); S.room = ""; for (const id in friends) { friends[id].el.remove(); friends[id].bub.remove(); delete friends[id]; } updateEmoteBtn(); save(); }
 function updateEmoteBtn() {
   $("#b-emote").classList.toggle("hide", !Net.room); const g = tagLive();
@@ -1501,13 +1504,13 @@ async function magicShop(k) {
   const list = MAGIC.filter(m => m.shop === k.shop), who = k.name, title = k.shop === "wand" ? "🪄 올리밴더 지팡이 가게" : "🧹 퀴디치 용품점"; let i = 0;
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
   for (;;) {
-    i = await grid(title, "💰 " + won(S.coin), list.map(it => ({ icon: itemIcon(it), name: it.name, sub: S.magic.includes(it.id) ? "가지고 있어요" : won(it.price), cls: S.magic.includes(it.id) ? "have" : S.coin < it.price ? "poor" : "", desc: it.desc })), 2, i);
+    i = await grid(title, "💰 " + won(S.coin), list.map(it => ({ icon: itemIcon(it), name: it.name, sub: S.magic.includes(it.id) ? "가지고 있어요" : won(it.price), cls: S.magic.includes(it.id) ? "have" : !canPay(it.price) ? "poor" : "", desc: it.desc })), 2, i);
     if (i < 0) break;
     const it = list[i];
     if (S.magic.includes(it.id)) { await say(who, `${josa(it.name, "은/는")} 벌써 ${ME.nick} 거란다!`); continue; }
-    if (S.coin < it.price) { Sound.fx("bad"); await say(who, `${josa(it.name, "은/는")} ${won(it.price)}이란다.\n${won(it.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); continue; }
+    if (!canPay(it.price)) { Sound.fx("bad"); await say(who, `${josa(it.name, "은/는")} ${won(it.price)}이란다.\n${won(it.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); continue; }
     if (await ask(who, `${it.name}, ${won(it.price)}이란다.\n${ME.call}, 이걸로 할래?`, ["살래요!", "더 볼래요"]) !== 0) continue;
-    S.coin -= it.price; S.magic.push(it.id); Sound.fx("buy"); hud(); save();
+    spend(it.price); S.magic.push(it.id); Sound.fx("buy"); hud(); save();
     if (it.id === "wand") await say(who, "오호… 지팡이가 너를 골랐구나! ✨\n소중히 다루렴.", "이제 마법 교실에 가면\n플리트윅 교수님께 주문을 배울 수 있단다.");
     else await say(who, `${josa(it.name, "을/를")} 손에 넣었다!\n이제 빗자루를 타면 ${myBroom().name}로 날아요. 슈웅~`);
   }
@@ -1517,8 +1520,8 @@ async function flitwick(q) {
   await say(q.name, `반갑구나, ${ME.call}! 나는 주문을 가르치는 플리트윅 교수란다.\n오늘 배울 주문은 물건을 둥둥 띄우는\n'윙가르디움 레비오우사'야!`);
   if (!S.magic.includes("wand")) return say(q.name, "그런데 마법 지팡이가 없구나!\n지팡이가 있어야 마법을 배울 수 있단다.", "연회장 오른쪽 문으로 나가면 다이애건 앨리가 있어.\n올리밴더 가게에서 지팡이를 사 오렴!");
   if (await ask(q.name, `수업료는 ${won(SPELL.price)}이란다.\n배워 볼래?`, ["배울래요!", "다음에 할래요"]) !== 0) return say(q.name, "그래, 준비되면 언제든 오렴!");
-  if (S.coin < SPELL.price) { Sound.fx("bad"); return say(q.name, `${won(SPELL.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); }
-  S.coin -= SPELL.price; Sound.fx("buy"); hud(); save();
+  if (!canPay(SPELL.price)) { Sound.fx("bad"); return say(q.name, `${won(SPELL.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); }
+  spend(SPELL.price); Sound.fx("buy"); hud(); save();
   await say(q.name, "좋아! 먼저 지팡이를 휙, 톡! 흔들고…\n주문을 또박또박 말해야 한단다.");
   const OK = "윙가르디움 레비오우사";
   for (;;) {
@@ -2216,7 +2219,7 @@ async function clothesShop(k) {
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
   const pv = o => outfitPic(o.id);
   for (;;) {
-    i = await grid("👕 옷 코너", "💰 " + won(S.coin), OUTFITS.map(o => { const have = S.clothes.includes(o.id); return { icon: pv(o), name: o.name, sub: have ? (S.outfit === o.id ? "입고 있어요" : "가지고 있어요") : won(o.price), cls: have ? "have" : S.coin < o.price ? "poor" : "", desc: have ? "톡 누르면 바로 입어 볼 수 있어요" : `${won(o.price)} · 그림처럼 입게 돼요` }; }), 5, i);
+    i = await grid("👕 옷 코너", "💰 " + won(S.coin), OUTFITS.map(o => { const have = S.clothes.includes(o.id); return { icon: pv(o), name: o.name, sub: have ? (S.outfit === o.id ? "입고 있어요" : "가지고 있어요") : won(o.price), cls: have ? "have" : !canPay(o.price) ? "poor" : "", desc: have ? "톡 누르면 바로 입어 볼 수 있어요" : `${won(o.price)} · 그림처럼 입게 돼요` }; }), 5, i);
     if (i < 0) break;
     const o = OUTFITS[i];
     if (S.clothes.includes(o.id)) {
@@ -2224,9 +2227,9 @@ async function clothesShop(k) {
       if (await ask(who, `${josa(o.name, "은/는")} 벌써 ${ME.nick} 옷이에요.\n지금 갈아입어 볼래요?`, ["입을래요!", "괜찮아요"]) === 0) { await fade(() => { S.outfit = o.id; }); Sound.fx("buy"); save(); }
       continue;
     }
-    if (S.coin < o.price) { Sound.fx("bad"); await say(who, `${josa(o.name, "을/를")} 사려면 ${won(o.price - S.coin)}이 더 필요해요.\n퀴즈를 풀고 다시 와요! 기다리고 있을게요.`); continue; }
+    if (!canPay(o.price)) { Sound.fx("bad"); await say(who, `${josa(o.name, "을/를")} 사려면 ${won(o.price - S.coin)}이 더 필요해요.\n퀴즈를 풀고 다시 와요! 기다리고 있을게요.`); continue; }
     if (await ask(who, `${o.name}, ${won(o.price)}이에요.\n${ME.call}, 이 옷으로 할래요?`, ["살래요!", "더 볼래요"]) !== 0) continue;
-    S.coin -= o.price; S.clothes.push(o.id); hud(); $("#panel").classList.add("hide");
+    spend(o.price); S.clothes.push(o.id); hud(); $("#panel").classList.add("hide");
     await fade(() => { S.outfit = o.id; }); Sound.fx("buy"); save(); if (Net.room) Net.push(true);
     await say(who, `${josa(o.name, "을/를")} 샀어요! 바로 입어 봤는데 정말 잘 어울려요! ✨`, "다른 옷으로 바꾸고 싶으면\n메뉴의 👕 옷 갈아입기에서 언제든 골라 입을 수 있어요!");
   }
@@ -2237,13 +2240,13 @@ async function shop(k) {
   const list = ITEMS[k.shop], who = k.name, h = HOUSES.find(h => h.id === k.room); let i = 0;
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
   for (;;) {
-    i = await grid(h.name, "💰 " + won(S.coin), list.map(it => ({ icon: itemIcon(it), name: it.name, sub: S.own.includes(it.id) ? "가지고 있어요" : won(it.price), cls: S.own.includes(it.id) ? "have" : S.coin < it.price ? "poor" : "", desc: it.desc })), 6, i);
+    i = await grid(h.name, "💰 " + won(S.coin), list.map(it => ({ icon: itemIcon(it), name: it.name, sub: S.own.includes(it.id) ? "가지고 있어요" : won(it.price), cls: S.own.includes(it.id) ? "have" : !canPay(it.price) ? "poor" : "", desc: it.desc })), 6, i);
     if (i < 0) break;
     const it = list[i];
     if (S.own.includes(it.id)) { await say(who, `${josa(it.name, "은/는")} 벌써 ${ME.nick} 거란다!`); continue; }
-    if (S.coin < it.price) { Sound.fx("bad"); await say(who, `${josa(it.name, "을/를")} 사려면 ${won(it.price - S.coin)}이 더 필요해.\n퀴즈를 풀고 다시 오렴! 기다리고 있을게.`); continue; }
+    if (!canPay(it.price)) { Sound.fx("bad"); await say(who, `${josa(it.name, "을/를")} 사려면 ${won(it.price - S.coin)}이 더 필요해.\n퀴즈를 풀고 다시 오렴! 기다리고 있을게.`); continue; }
     if (await ask(who, `${it.name}, ${won(it.price)}이야.\n${ME.call}, 이걸로 할래?`, ["살래요!", "더 볼래요"]) !== 0) continue;
-    S.coin -= it.price; S.own.push(it.id); Sound.fx("buy"); hud();
+    spend(it.price); S.own.push(it.id); Sound.fx("buy"); hud();
     let m = "집에 가서 메뉴의 가방을 열면\n방에 예쁘게 놓을 수 있어!";
     if (k.shop === "pet") { S.pet = it.id; Object.assign(pet, { px: P.px, py: P.py }); m = "이제부터 졸졸 따라다닐 거야. 잘 부탁해!"; }
     if (k.shop === "hat") { if (it.shoes) { S.shoes = true; m = "발이 번개처럼 빨라졌어! 슈웅~"; } else { S.hat = it.id; m = "바로 써 봤어. 정말 잘 어울린다!"; } }
