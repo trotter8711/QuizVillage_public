@@ -212,6 +212,15 @@ function recolor(src, fn) {
 }
 const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const CUSTOM_ICON = {
+  // 한글나라 간판: ㄱㄴㄷ 글자판 (🔤 이모지는 abc라서)
+  "ㄱㄴㄷ": size => {
+    const [c, g] = mk(size, size), k = Math.max(1, Math.floor(size / 22)), G = ["11111/00001/00001/00001/00001", "10000/10000/10000/10000/11111", "11111/10000/10000/10000/11111"], col = ["#e0483e", "#3a6ad8", "#3a9a4a"];
+    const w = (5 * 3 + 2) * k + 4, h = 5 * k + 6, x0 = Math.floor((size - w) / 2), y0 = Math.floor((size - h) / 2);
+    g.fillStyle = "#3a2430"; g.fillRect(x0, y0 + 1, w, h - 2); g.fillRect(x0 + 1, y0, w - 2, h);
+    g.fillStyle = "#fffaf0"; g.fillRect(x0 + 1, y0 + 1, w - 2, h - 2);
+    G.forEach((r, n) => r.split("/").forEach((row, y) => [...row].forEach((v, x) => { if (v === "1") { g.fillStyle = col[n]; g.fillRect(x0 + 2 + (n * 6 + x) * k, y0 + 3 + y * k, k, k); } })));
+    return c;
+  },
   // 유니콘: 하얀 말에 무지개 갈기와 금빛 뿔 (🦄 이모지는 머리만 있어서)
   "🦄": size => {
     const c = recolor(iconSprite("🐎", size), (l, x, y) => rgb(l < 70 ? ["#ff8fc8", "#b48cf0", "#7fc8f8"][y % 3] : l > 150 ? "#ffffff" : l > 100 ? "#f2eefa" : "#d4cce8"));

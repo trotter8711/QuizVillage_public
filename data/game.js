@@ -52,7 +52,7 @@ const at = (x, y) => y * W + x;
 const HOUSES = [
   { id: "home", x: 4, y: 8, w: 5, roof: "#e8635a", icon: "🏠", get name() { return ME.nick + "네 집"; } },
   { id: "school", x: 10, y: 8, w: 9, roof: "#4f86d9", icon: "🏫", name: "새싹 유치원" },
-  { id: "library", x: 26, y: 8, w: 5, roof: "#8a6fc0", icon: "🔤", name: "한글나라" },
+  { id: "library", x: 26, y: 8, w: 5, roof: "#8a6fc0", icon: "ㄱㄴㄷ", name: "한글나라" },
   { id: "books", x: 34, y: 8, w: 5, roof: "#2f7a6a", icon: "📚", name: "도서관" },
   { id: "hall", x: 20, y: 2, w: 5, roof: "#c0504a", icon: "🏛️", name: "마을회관", wall: "#f4e4c4" },
   { id: "hat", x: 4, y: 20, w: 5, roof: "#e87aa4", icon: "🎩", name: "모자·옷 가게" },
@@ -2639,7 +2639,7 @@ async function sledRace(on) { // on: 같이 놀기 친구와 경주할 때 { hos
 }
 // ───────── 오목 (오목 할아버지 · 같이 놀기 친구) ─────────
 // 9×9 판에서 먼저 다섯 개를 한 줄로 놓으면 이겨요. 까만 돌이 먼저
-const OMOK_N = 9, OMOK_WIN = 100, OMOK_TRY = 10; // 이기면 100원 (세 번 이기면 300원), 지거나 비겨도 10원
+const OMOK_N = 11, OMOK_WIN = 100, OMOK_TRY = 10; // 이기면 100원 (세 번 이기면 300원), 지거나 비겨도 10원
 function omokLine(B, i, pl) { // 이 자리에 pl 돌을 놓으면 이어지는 줄들: [길이, 막히지 않은 끝 수, 칸들]
   const N = OMOK_N, x = i % N, y = (i / N) | 0, out = [];
   for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
@@ -2673,7 +2673,7 @@ function omokBoard(opt) {
   ui_.draw = () => cells.forEach((b, i) => { b.className = "oc" + (B[i] === 1 ? " b" : B[i] === 2 ? " w" : "") + (i === ui_.last ? " last" : "") + (ui_.win && ui_.win.includes(i) ? " win" : "") + (b.classList.contains("on") ? " on" : ""); b.disabled = ui_.over; });
   ui_.say = t => { foot.textContent = t; };
   ui_.close = () => { nav = null; p.classList.add("hide"); p.classList.remove("omokp"); };
-  ui_.draw(); setNav(cells, N, () => opt.quit(), 40);
+  ui_.draw(); setNav(cells, N, () => opt.quit(), (N * N - 1) >> 1); // 가운데 칸부터
   return ui_;
 }
 async function omokGame(f) {
@@ -2728,7 +2728,7 @@ function omokOnline(host) {
       const lastPl = L.length % 2 ? 1 : 2, w = L.length ? omokFive(v.B, v.last, lastPl) : null;
       v.myTurn = !w && (L.length % 2 ? 2 : 1) === me; if (w) v.win = w; v.draw();
       if (w) return finish(lastPl === me ? "w" : "l");
-      if (L.length >= OMOK_N * OMOK_N) return finish("d");
+      if (L.length >= OMOK_N * OMOK_N || mv.length > 290) return finish("d"); // 판이 거의 차면 비김 (서버에 저장할 수 있는 수 목록 길이가 300자까지)
       v.say(v.myTurn ? `내 차례예요! ${me === 1 ? "까만 돌 ⚫" : "하얀 돌 ⚪"} 을 놓을 곳을 톡!` : `${foeName()}의 차례예요… 🤔`);
     };
     const finish = async kind => {
