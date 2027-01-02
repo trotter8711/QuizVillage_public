@@ -38,7 +38,7 @@ const itemOf = id => ALL.find(i => i.id === id);
 // ───────── 저장 ─────────
 const KEY = "quiz-village-v1";
 const PLOTS = [[8, 40], [10, 40], [12, 40], [8, 42], [10, 42], [12, 42]]; // 텃밭 칸
-const fresh = () => ({ name: "", look: 0, coin: 0, exp: 0, lv: 1, combo: 0, own: [], hat: null, pet: null, shoes: false, placed: {}, stat: {}, used: {}, gift: "", music: true, done: false, fish: {}, fishDone: false, mail: "", bun: "", found: 0, clothes: [], outfit: null, rec: {}, gran: "", tagWin: 0, plots: PLOTS.map(() => ({ c: null })), veg: [], cropBook: {}, cropGold: {}, seeds: {}, cake: false, room: "", hog: { day: "", done: false }, broom: false, magic: [], spells: [], hand: "wand", broomSel: "", x: 6, y: 13 });
+const fresh = () => ({ name: "", look: 0, coin: 0, exp: 0, lv: 1, combo: 0, own: [], hat: null, pet: null, shoes: false, placed: {}, stat: {}, used: {}, gift: "", music: true, done: false, fish: {}, fishDone: false, mail: "", bun: "", found: 0, clothes: [], outfit: null, rec: {}, gran: "", tagWin: 0, plots: PLOTS.map(() => ({ c: null })), veg: [], cropBook: {}, cropGold: {}, seeds: {}, cake: false, room: "", hog: { day: "", done: false }, broom: false, magic: [], spells: [], hand: "wand", broomSel: "", lastBroom: "", x: 6, y: 13 });
 let S = fresh();
 function save() { try { const h = HOUSES.find(h => h.id === P.map); [S.x, S.y] = P.map === "town" ? [P.x, P.y] : h ? [h.door[0], h.door[1] + 1] : P.map.startsWith("hog") ? [HOG_DOOR[0], 4] : [6, 13]; localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
 const rec = (k, d) => (S.rec || (S.rec = {}))[k] || (S.rec[k] = d); // 놀이 기록
@@ -282,7 +282,7 @@ const inRoom = () => !!ROOMS[P.map];
 const map = () => ROOMS[P.map] || town;
 function myLook(wear = S.outfit) { const h = S.hat && itemOf(S.hat), o = wear && OUTFITS.find(o => o.id === wear); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, trim: o.trim, tee: o.tee, apron: o.apron, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}), ...(S.hand === "wand" && S.magic.includes("wand") ? { wand: 1 } : {}) }; } // 지팡이를 들면 손에 보인다
 function blocked(x, y) { const m = map(); if (flying && P.map === "town") return x < 1 || y < 1 || x >= m.w - 1 || y >= m.h - 2; return x < 0 || y < 0 || x >= m.w || y >= m.h || !!m.solid[y * m.w + x] || (P.map === "home" && !!S.placed[x + "," + y]); }
-function warp(m, x, y, dir) { if (m !== "town") flying = false; Object.assign(P, { map: m, x, y, px: x, py: y, dir, moving: false }); Object.assign(pet, { px: x, py: y }); resize(); measureHud(); }
+function warp(m, x, y, dir) { if (m !== "town") flying = false; Object.assign(P, { map: m, x, y, px: x, py: y, dir, moving: false }); Object.assign(pet, { px: x, py: y }); resize(); measureHud(); if (m === "town" && typeof myBroom === "function" && myBroom() && !tagLive()) flying = true; } // 빗자루를 끼고 있으면 마을에 나오자마자 탄다
 
 function addSpark() {
   for (let i = 0; i < 80; i++) {
@@ -1352,7 +1352,7 @@ function sendChat(t) {
 }
 function chatPanel() {
   return new Promise(res => {
-    const p = $("#panel"), cols = portrait() ? 3 : 6; p.classList.remove("hide");
+    const p = $("#panel"), cols = portrait() ? 3 : 6; p.classList.remove("hide"); p.classList.add("chat"); // 화면 아래에 작게 띄워서 마을이 보이게
     p.innerHTML = `<h2><div>💬 채팅</div><span></span></h2><div class="chatlog"></div><div class="naming chatrow"></div><div class="grid quick"></div><div class="foot"></div>`;
     p.querySelector("h2 span").textContent = `방 ${Net.room}`; p.querySelector(".foot").textContent = ui("글자를 쓰고 Enter, 또는 아래에서 골라요", "글자를 쓰거나 아래 말을 톡 눌러요");
     const log = p.querySelector(".chatlog");
@@ -1364,15 +1364,16 @@ function chatPanel() {
     chatView = draw; draw();
     const t = document.createElement("input"), send = document.createElement("button");
     Object.assign(t, { type: "text", maxLength: 40, placeholder: "하고 싶은 말", autocomplete: "off", spellcheck: false, enterKeyHint: "send" }); send.textContent = "보내기";
-    const done = () => { nav = null; chatView = null; t.blur(); p.classList.add("hide"); Sound.fx("back"); res(); };
+    const done = () => { nav = null; chatView = null; t.blur(); p.classList.add("hide"); p.classList.remove("chat"); Sound.fx("back"); res(); };
     const go = v => { const magic = saySpell(v); if (sendChat(v)) { t.value = ""; draw(); } if (magic) done(); }; // 주문 이름을 쓰면 마법도 나간다
     send.onclick = () => go(t.value);
     t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(t.value); } else if (e.key === "Escape") done(); });
     p.querySelector(".chatrow").append(t, send);
     const g = p.querySelector(".quick"); g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
     const card = (txt, fn, cls) => { const b = document.createElement("button"); b.className = "card " + (cls || ""); b.textContent = txt; b.onclick = fn; g.append(b); return b; };
-    const btns = [...QUICK.map(q => card(q, () => go(q))), ...EMOTES.map(([e]) => card(e, () => { sendEmote(e); Sound.fx("ok"); done(); }, "emo")), card("닫기", done)];
-    setNav(btns, cols, done, 0);
+    const spells = S.spells.includes(SPELL.id) ? [card("🪄 " + SPELL.name, () => go(SPELL.name), "spell")] : []; // 배운 주문은 단추 하나로 외운다
+    const btns = [...spells, ...QUICK.map(q => card(q, () => go(q))), ...EMOTES.map(([e]) => card(e, () => { sendEmote(e); Sound.fx("ok"); done(); }, "emo")), card("닫기", done)];
+    setNav(btns, btns.length, done, 0); // 단추는 한 줄로 (옆으로 밀어서 봐요)
   });
 }
 // ───────── 편지함 (하늘이 방) ─────────
@@ -1488,7 +1489,7 @@ async function hogTalk(q) {
       h.done = true; S.broom = true; S.coin += 300; save(); hud(); Sound.fx("level");
       await say(q.name, `${ME.call}, 다섯 관문과 해리의 퀴즈까지\n모두 통과한 걸 축하한다.\n너는 정말 지혜롭고 용감한 어린 마법사구나.`,
         "그 상으로 이것을 주마.\n🧹 하늘을 나는 마법 빗자루!\n그리고 용돈 300원도 함께 주마. 허허.",
-        `메뉴에서 '🧹 마법 빗자루'를 누르면${ui("\n(또는 B 키)", "")}\n빗자루를 타고 마을 하늘을 날 수 있단다.\n집과 나무 위로도 날아갈 수 있지!`,
+        `메뉴의 ⚔️ 장비에서 빗자루를 끼면${ui("\n(또는 B 키)", "")}\n마을 하늘을 날 수 있단다. 빼면 내리지.\n집과 나무 위로도 날아갈 수 있지!`,
         "이제 호그와트의 문은 언제나 열려 있단다.\n언제든지 놀러 오렴.");
       toast("🧹 마법 빗자루를 받았어요!");
       return;
@@ -1498,9 +1499,9 @@ async function hogTalk(q) {
 
 // ───────── 다이애건 앨리와 마법 교실 ─────────
 // 지팡이 가게(올리밴더)와 퀴디치 용품점에서 지팡이·빗자루를 사고, 지팡이가 있으면 마법 교실에서 주문을 배운다
-const myBroom = () => { if (S.broomSel === "none") return null; const L = ownedBrooms(); return L.find(b => b.id === S.broomSel) || L.sort((a, b) => b.speed - a.speed)[0] || null; }; // 장비에서 고른 빗자루 (안 골랐으면 제일 빠른 것)
+const myBroom = () => ownedBrooms().find(b => b.id === S.broomSel) || null; // 장비에서 낀 빗자루 (끼면 마을에서 타고 날고, 빼면 내린다)
 const broomSpeed = () => (myBroom() || BROOM0).speed;
-const hasBroom = () => OP() || !!myBroom();
+const hasBroom = () => ownedBrooms().length > 0;
 async function magicShop(k) {
   const list = MAGIC.filter(m => m.shop === k.shop), who = k.name, title = k.shop === "wand" ? "🪄 올리밴더 지팡이 가게" : "🧹 퀴디치 용품점"; let i = 0;
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
@@ -1513,7 +1514,7 @@ async function magicShop(k) {
     if (await ask(who, `${it.name}, ${won(it.price)}이란다.\n${ME.call}, 이걸로 할래?`, ["살래요!", "더 볼래요"]) !== 0) continue;
     spend(it.price); S.magic.push(it.id); if (it.speed) S.broomSel = it.id; if (it.id === "wand") S.hand = "wand"; Sound.fx("buy"); hud(); save(); // 새로 산 건 바로 낀다
     if (it.id === "wand") await say(who, "오호… 지팡이가 너를 골랐구나! ✨\n소중히 다루렴.", "이제 마법 교실에 가면\n플리트윅 교수님께 주문을 배울 수 있단다.");
-    else await say(who, `${josa(it.name, "을/를")} 손에 넣었다!\n이제 빗자루를 타면 ${myBroom().name}로 날아요. 슈웅~`);
+    else await say(who, `${josa(it.name, "을/를")} 손에 넣었다!\n장비에 바로 끼웠어요. 마을에 나가면 타고 날아요. 슈웅~`);
   }
 }
 async function flitwick(q) {
@@ -1604,7 +1605,7 @@ const GEAR = [
   { id: "hat", icon: "🎩", name: "모자", where: "모자·옷 가게", list: () => ALL.filter(it => it.type === "hat" && !it.shoes && S.own.includes(it.id)), cur: () => S.hat, set: v => { S.hat = v; } },
   { id: "hand", icon: "🪄", name: "손", where: "다이애건 앨리의 올리밴더 가게", list: () => MAGIC.filter(m => m.shop === "wand" && S.magic.includes(m.id)), cur: () => S.hand && S.magic.includes(S.hand) ? S.hand : null, set: v => { S.hand = v || ""; } },
   { id: "cloth", icon: "👕", name: "옷", where: "모자·옷 가게", list: () => S.clothes.map(id => OUTFITS.find(o => o.id === id)).filter(Boolean), cur: () => S.outfit || null, set: v => { S.outfit = v; }, none: "원래 옷" },
-  { id: "magic", icon: "🧹", name: "마법 장비", where: "덤블도어 교수님의 선물이나 다이애건 앨리의 퀴디치 용품점", list: () => ownedBrooms(), cur: () => (myBroom() || {}).id || null, set: v => { S.broomSel = v || "none"; } },
+  { id: "magic", icon: "🧹", name: "마법 장비", where: "덤블도어 교수님의 선물이나 다이애건 앨리의 퀴디치 용품점", list: () => ownedBrooms(), cur: () => (myBroom() || {}).id || null, set: v => { if (S.broomSel) S.lastBroom = S.broomSel; S.broomSel = v || ""; } },
   { id: "feet", icon: "👟", name: "신발", where: "모자·옷 가게의 번개 운동화", list: () => ALL.filter(it => it.shoes && S.own.includes(it.id)), cur: () => S.shoes && S.own.includes("shoes") ? "shoes" : null, set: v => { S.shoes = !!v; } },
   { id: "pet", icon: "🐾", name: "펫", where: "펫 가게", list: () => ALL.filter(it => it.type === "pet" && S.own.includes(it.id)), cur: () => S.pet, set: v => { S.pet = v; Object.assign(pet, { px: P.px, py: P.py }); } },
 ];
@@ -1612,8 +1613,11 @@ const ownedBrooms = () => [...(S.broom ? [BROOM0] : []), ...MAGIC.filter(m => m.
 const gearPic = (g, it) => g.id === "cloth" ? outfitPic(it.id) : itemIcon(it);
 const gearOf = it => GEAR.find(g => g.list().some(x => x.id === it.id));
 function setGear(g, v) {
+  const prev = g.cur();
+  if (g.id === "magic" && !v && flying) { flying = false; const ok = roomy(P.px, P.py); flying = true; if (!ok) { Sound.fx("bad"); toast("여기는 내릴 수 없어요. 빈 땅 위에서 빗자루를 빼요!"); return false; } } // 집·나무 위에서는 못 내린다
   g.set(v); save(); if (Net.room) Net.push(true);
-  if (g.id === "magic" && flying && !myBroom()) toggleBroom(); // 빗자루를 빼면 내린다 (내릴 수 없는 곳이면 그대로)
+  if (g.id === "magic" && prev !== v) return syncBroom(true), "quiet";
+  return true;
 }
 function gearDoll() { // 가운데 내 모습: 장비를 낀 그대로
   const [c, g] = mk(40, 40), b = myBroom(), pt = S.pet && itemOf(S.pet);
@@ -1650,7 +1654,7 @@ async function equipPanel() {
     const k = await grid(`${g.icon} ${g.name}`, `${L.length}개`, opts.map(it => ({ icon: it ? gearPic(g, it) : itemIcon({ icon: g.id === "cloth" ? "👕" : "✖️" }), name: it ? it.name : g.none || "빼기", sub: (it ? it.id : null) === cur ? "끼고 있어요" : "", cls: (it ? it.id : null) === cur ? "have" : "", desc: it ? it.desc || "" : g.id === "cloth" ? "처음 입던 옷으로 갈아입어요." : "이 칸을 비워요." })), 4, Math.max(0, opts.findIndex(it => (it ? it.id : null) === cur)));
     if (k < 0) continue;
     const v = opts[k] ? opts[k].id : null; if (v === cur) continue;
-    setGear(g, v); Sound.fx("buy"); toast(v ? `${g.icon} ${josa(opts[k].name, "을/를")} 꼈어요!` : `${g.icon} ${g.name} 칸을 비웠어요`);
+    const r = setGear(g, v); if (!r) continue; if (r === "quiet") continue; Sound.fx("buy"); toast(v ? `${g.icon} ${josa(opts[k].name, "을/를")} 꼈어요!` : `${g.icon} ${g.name} 칸을 비웠어요`);
   }
 }
 // ───────── 도감 (물건·작물·물고기) ─────────
@@ -1669,16 +1673,18 @@ function fishDex() { return grid("🐟 물고기 도감", `${FISH.filter(f => S.
 // ───────── 마법 빗자루 ─────────
 // 마을에서만 탈 수 있다. 타고 있으면 집·나무·연못 위로도 날아가고 조금 더 빠르다. 내릴 때는 빈 땅 위에서
 let flying = false;
-function toggleBroom() {
+function syncBroom(say) { // 빗자루를 끼고 있으면 마을에서는 타고, 아니면 내린다
+  const want = !!myBroom() && P.map === "town" && !tagLive();
+  if (want && !flying) { flying = true; if (say) { Sound.fx("level"); toast(`🧹 ${josa(myBroom().name, "을/를")} 타고 슝~ 하늘을 날아요!`); } }
+  else if (!want && flying) { flying = false; if (say) { Sound.fx("jump"); toast("🧹 사뿐히 내렸어요"); } }
+  else if (say && myBroom() && P.map !== "town") { Sound.fx("buy"); toast(`🧹 ${josa(myBroom().name, "을/를")} 꼈어요! 마을에 나가면 타고 날아요`); }
+  else if (say && myBroom() && tagLive()) { Sound.fx("bad"); toast("술래잡기 중에는 빗자루를 탈 수 없어요! 🏃"); }
+  else if (say && myBroom() && flying) { Sound.fx("buy"); toast(`🧹 ${josa(myBroom().name, "으로/로")} 바꿔 탔어요!`); }
+}
+function toggleBroom() { // B 키: 빗자루 끼기(타기)·빼기(내리기)
   if (!hasBroom()) return;
-  if (flying) {
-    flying = false;
-    if (!roomy(P.px, P.py)) { flying = true; Sound.fx("bad"); return toast("여기는 내릴 수 없어요. 빈 땅 위에서 내려요!"); }
-    Sound.fx("jump"); return toast("🧹 사뿐히 내렸어요");
-  }
-  if (P.map !== "town") { Sound.fx("bad"); return toast("빗자루는 마을 밖에서만 탈 수 있어요!"); }
-  if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 빗자루를 탈 수 없어요! 🏃"); }
-  flying = true; Sound.fx("level"); toast(`🧹 ${myBroom() ? josa(myBroom().name, "을/를") + " 타고 " : ""}슝~ 하늘을 날아요!`);
+  const g = GEAR.find(g => g.id === "magic");
+  if (myBroom()) setGear(g, null); else setGear(g, (S.lastBroom && ownedBrooms().find(b => b.id === S.lastBroom) || ownedBrooms().sort((a, b) => b.speed - a.speed)[0]).id);
 }
 function drawBroom(x, y, lift) { // 발밑의 빗자루
   const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(a, b, w, h); }, by = y + 11 - lift, s = P.dir === 1 ? -1 : 1, bx = x + 8;
@@ -2333,7 +2339,7 @@ async function checkAll() {
 async function menu() {
   let i = 0;
   for (;;) {
-    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "일반 물건을 놓고, 장비를 끼고 빼요"], ["gear", "⚔️", "장비", "모자·옷·신발·지팡이·빗자루·펫을 골라 껴요"], ["book", "📖", "도감", "물건·작물·물고기를 얼마나 모았는지 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) || S.magic.includes("wand") ? [["spell", "🪄", "마법책", S.spells.includes(SPELL.id) ? "쓸 수 있는 마법을 보고 외워요" + ui(" (V 키)", "") : "배울 수 있는 마법을 봐요"]] : []), ...(hasBroom() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
+    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "일반 물건을 놓고, 장비를 끼고 빼요"], ["gear", "⚔️", "장비", "모자·옷·신발·지팡이·빗자루·펫을 골라 껴요"], ["book", "📖", "도감", "물건·작물·물고기를 얼마나 모았는지 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) || S.magic.includes("wand") ? [["spell", "🪄", "마법책", S.spells.includes(SPELL.id) ? "쓸 수 있는 마법을 보고 외워요" + ui(" (V 키)", "") : "배울 수 있는 마법을 봐요"]] : []), 
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
     i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
@@ -2343,7 +2349,6 @@ async function menu() {
     if (id === "book") await dexMenu();
     if (id === "gear") await equipPanel();
     if (id === "online") { await onlineMenu(); return; }
-    if (id === "broom") { toggleBroom(); return; }
     if (id === "spell") { if (await spellBook()) return; }
     if (id === "stat") await recordsPanel();
     if (id === "map") await townMap();
@@ -2660,14 +2665,14 @@ function omokAi(B) { // 할아버지: 어렵지 않게 자주 딴 데를 둔다
 }
 // 오목판 화면. opt: { title, me: 1|2, foe 이름, move(i) 내가 둔 수를 알리기(되돌려 주면 true), quit() }
 function omokBoard(opt) {
-  const N = OMOK_N, B = Array(N * N).fill(0), p = $("#panel"); p.classList.remove("hide");
+  const N = OMOK_N, B = Array(N * N).fill(0), p = $("#panel"); p.classList.remove("hide"); p.classList.add("omokp"); // 오목판을 화면 가득 크게
   p.innerHTML = `<h2><div>⚫ 오목 ⚪</div><span></span></h2><div class="omok"></div><div class="foot"></div>`;
   p.querySelector("h2 span").textContent = opt.title;
   const boardEl = p.querySelector(".omok"), foot = p.querySelector(".foot"), ui_ = { B, last: -1, over: false, myTurn: false, win: null };
   const cells = B.map((_, i) => { const b = document.createElement("button"); b.className = "oc"; b.onclick = () => { if (ui_.over || !ui_.myTurn || B[i]) { if (B[i] && !ui_.over) Sound.fx("bad"); return; } opt.move(i); }; boardEl.append(b); return b; });
   ui_.draw = () => cells.forEach((b, i) => { b.className = "oc" + (B[i] === 1 ? " b" : B[i] === 2 ? " w" : "") + (i === ui_.last ? " last" : "") + (ui_.win && ui_.win.includes(i) ? " win" : "") + (b.classList.contains("on") ? " on" : ""); b.disabled = ui_.over; });
   ui_.say = t => { foot.textContent = t; };
-  ui_.close = () => { nav = null; p.classList.add("hide"); };
+  ui_.close = () => { nav = null; p.classList.add("hide"); p.classList.remove("omokp"); };
   ui_.draw(); setNav(cells, N, () => opt.quit(), 40);
   return ui_;
 }
@@ -3007,7 +3012,7 @@ async function bag() {
     i = await grid("🎒 가방", `${stuff.length + gear.length}개`, cards, 4, i, foot, tabs);
     if (i <= -10) { bagTab = -10 - i; i = 0; continue; }
     if (i < 0) return false;
-    if (bagTab) { const { it, g } = gear[i], on = g.cur() === it.id; setGear(g, on ? null : it.id); Sound.fx("buy"); toast(on ? `${josa(it.name, "을/를")} 뺐어요` : `${g.icon} ${josa(it.name, "을/를")} 꼈어요!`); continue; }
+    if (bagTab) { const { it, g } = gear[i], on = g.cur() === it.id, r = setGear(g, on ? null : it.id); if (!r || r === "quiet") continue; Sound.fx("buy"); toast(on ? `${josa(it.name, "을/를")} 뺐어요` : `${g.icon} ${josa(it.name, "을/를")} 꼈어요!`); continue; }
     const it = stuff[i];
     if (P.map !== "home") await say("가방", `${josa(it.name, "은/는")} ${ME.nick}네 집 안에서 놓을 수 있어.`);
     else {
