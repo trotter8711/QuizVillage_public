@@ -1361,7 +1361,7 @@ function chatPanel() {
     const t = document.createElement("input"), send = document.createElement("button");
     Object.assign(t, { type: "text", maxLength: 40, placeholder: "하고 싶은 말", autocomplete: "off", spellcheck: false, enterKeyHint: "send" }); send.textContent = "보내기";
     const done = () => { nav = null; chatView = null; t.blur(); p.classList.add("hide"); Sound.fx("back"); res(); };
-    const go = v => { if (sendChat(v)) { t.value = ""; draw(); } };
+    const go = v => { const magic = saySpell(v); if (sendChat(v)) { t.value = ""; draw(); } if (magic) done(); }; // 주문 이름을 쓰면 마법도 나간다
     send.onclick = () => go(t.value);
     t.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(t.value); } else if (e.key === "Escape") done(); });
     p.querySelector(".chatrow").append(t, send);
@@ -1532,6 +1532,42 @@ async function flitwick(q) {
   await wait(900); Sound.fx("level");
   await say(q.name, "훌륭해! 깃털이 둥둥 떠올랐어! ✨\n이제 너도 '윙가르디움 레비오우사'를 쓸 수 있단다.", `메뉴의 🪄 '${OK}'${ui("\n(또는 V 키)", "")}를 누르면 주문을 외워.\n바로 앞에 있는 친구나 물건이 둥둥 떠오를 거야!`);
   toast("🪶 윙가르디움 레비오우사를 배웠어요!");
+}
+// 주문 이름을 글자로 써서 외우기 (띄어쓰기·느낌표는 상관없어요). 맞으면 참, 비슷하게 틀리면 알려 준다
+const SPELL_KEYS = ["윙가르디움레비오우사", "wingardiumleviosa"];
+const spellText = v => String(v || "").toLowerCase().replace(/[\s!.~,?'"]/g, "");
+function saySpell(v) {
+  const k = spellText(v);
+  if (SPELL_KEYS.includes(k)) {
+    if (!S.spells.includes(SPELL.id)) { Sound.fx("bad"); toast("아직 배우지 않은 주문이에요. 호그와트 마법 교실에서 배워요!"); return false; }
+    setTimeout(() => act(castLevi), 150); return true;
+  }
+  if (S.spells.includes(SPELL.id) && /윙가|레비오|leviosa|wingard/.test(k)) { Sound.fx("bad"); toast("주문이 조금 달라요! '윙가르디움 레비-오-우-사'"); }
+  return false;
+}
+// 메뉴 → 🪄 마법책: 쓸 수 있는 마법 보기, 바로 외우기, 주문을 글자로 써서 외우기
+function spellBook() {
+  return new Promise(res => {
+    const p = $("#panel"), has = S.spells.includes(SPELL.id), wand = S.magic.includes("wand"); p.classList.remove("hide");
+    p.innerHTML = `<h2><div>🪄 마법책</div><span></span></h2><div class="spells"></div><div class="naming chatrow"></div><div class="grid quick"></div><div class="foot"></div>`;
+    p.querySelector("h2 span").textContent = wand ? "🪄 마법 지팡이 있음" : "지팡이 없음";
+    const sp = p.querySelector(".spells"), row = document.createElement("div"), ic = itemIcon({ icon: SPELL.icon }), tx = document.createElement("div");
+    row.className = "spell" + (has ? "" : " locked"); tx.innerHTML = "<b></b><br><span></span>";
+    tx.querySelector("b").textContent = `${SPELL.name}${has ? "  ✅ 쓸 수 있어요" : "  🔒 아직 못 써요"}`;
+    tx.querySelector("span").textContent = has ? "바로 앞의 친구나 물건을 5초 동안 둥둥 띄워요." : `호그와트 마법 교실의 플리트윅 교수님께 ${won(SPELL.price)}에 배워요.${wand ? "" : " (마법 지팡이가 있어야 해요)"}`;
+    row.append(ic, tx); sp.append(row);
+    p.querySelector(".foot").textContent = has ? `마법 쓰는 법: ${ui("V 키를 누르거나, ", "")}위 칸이나 채팅창에 주문 이름을 쓰면 마법이 나가요!` : "주문을 배우면 여기에서 마법을 쓸 수 있어요.";
+    const done = v => { nav = null; t.blur(); p.classList.add("hide"); res(v); };
+    const t = document.createElement("input"), go = document.createElement("button");
+    Object.assign(t, { type: "text", maxLength: 30, placeholder: "주문을 써 보세요", autocomplete: "off", spellcheck: false, enterKeyHint: "go" }); go.textContent = "외우기";
+    const cast = () => { if (saySpell(t.value)) done(true); else if (!S.spells.includes(SPELL.id) || !/윙가|레비오|leviosa|wingard/.test(spellText(t.value))) { Sound.fx("bad"); toast(t.value.trim() ? "그런 주문은 마법책에 없어요!" : "주문 이름을 써 주세요"); } };
+    go.onclick = cast; t.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); cast(); } else if (e.key === "Escape") done(false); });
+    if (has) p.querySelector(".chatrow").append(t, go);
+    const g = p.querySelector(".quick"), btns = [], card = (txt, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = txt; b.onclick = fn; g.append(b); btns.push(b); return b; };
+    if (has) card("🪄 지금 외우기", () => { done(true); setTimeout(() => act(castLevi), 150); });
+    card("닫기", () => { Sound.fx("back"); done(false); });
+    g.style.gridTemplateColumns = `repeat(${btns.length},1fr)`; setNav(btns, btns.length, () => { Sound.fx("back"); done(false); }, 0);
+  });
 }
 // 둥둥 띄우기: 한 번에 하나, 5초 동안
 const levi = { o: null, t: -9 };
@@ -2221,7 +2257,7 @@ async function checkAll() {
 async function menu() {
   let i = 0;
   for (;;) {
-    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) ? [["spell", "🪄", "윙가르디움 레비오우사", "바로 앞의 친구나 물건을 둥둥 띄워요" + ui(" (V 키)", "")]] : []), ...(hasBroom() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
+    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) || S.magic.includes("wand") ? [["spell", "🪄", "마법책", S.spells.includes(SPELL.id) ? "쓸 수 있는 마법을 보고 외워요" + ui(" (V 키)", "") : "배울 수 있는 마법을 봐요"]] : []), ...(hasBroom() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
     i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
@@ -2234,7 +2270,7 @@ async function menu() {
     if (id === "wear" && await wardrobe()) return;
     if (id === "online") { await onlineMenu(); return; }
     if (id === "broom") { toggleBroom(); return; }
-    if (id === "spell") { nav = null; $("#panel").classList.add("hide"); setTimeout(() => act(castLevi), 150); return; }
+    if (id === "spell") { if (await spellBook()) return; }
     if (id === "stat") await recordsPanel();
     if (id === "map") await townMap();
     if (id === "music") { S.music = !S.music; Sound.set({ music: S.music }); }
