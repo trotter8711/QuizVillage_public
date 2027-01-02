@@ -2329,13 +2329,13 @@ async function sledRace(on) { // on: 같이 놀기 친구와 경주할 때 { hos
     const ents = [];
     for (const t of trees) { const sx = t.x - camX; if (sx > -12 && sx < VW + 12) ents.push({ y: t.y, f: () => { R(sx - 1, t.y - 3, 2, 4, "#8a5c38"); R(sx - 6, t.y - 9, 12, 6, "#3f8a4a"); R(sx - 4, t.y - 14, 8, 6, "#4f9a55"); R(sx - 2, t.y - 18, 4, 5, "#5faa62"); R(sx - 3, t.y - 14, 6, 1, "#fff"); R(sx - 5, t.y - 9, 10, 1, "#fff"); } }); }
     for (const t of things) { if (t.got) continue; const sx = t.x - camX; if (sx > -12 && sx < VW + 12) { const bob = t.k === "⭐" || t.k === "🪙" ? Math.round(Math.sin(now * 5 + t.x) * 1.5) : 0; ents.push({ y: t.y, f: () => { if (t.k !== "🪙") R(sx - 6, t.y, 12, 2, "#00000018"); g.drawImage(iconSprite(t.k, t.k === "🪙" ? 9 : 13), Math.round(sx - (t.k === "🪙" ? 4 : 6)), t.y - (t.k === "🪙" ? 10 : 13) + bob); } }); } }
-    for (const r of racers) { const sx = Math.round(r.x - camX + PX - 14); if (sx > -30 && sx < VW + 10) ents.push({ y: r.y, f: () => { if (r.v > 40 && st !== "count") for (let k = 0; k < 3; k++) R(sx - 2 - ((now * 60 + k * 5) % 12), r.y - 1 - (k % 2) * 2, 2, 2, boost > 0 && r.q.me ? "#ffd84a" : "#fff"); sled(r, sx, Math.round(r.y), now, 0); } }); }
+    for (const r of racers) { const sx = Math.round(r.x - camX - 9); if (sx > -30 && sx < VW + 10) ents.push({ y: r.y, f: () => { if (r.v > 40 && st !== "count") for (let k = 0; k < 3; k++) R(sx - 2 - ((now * 60 + k * 5) % 12), r.y - 1 - (k % 2) * 2, 2, 2, boost > 0 && r.q.me ? "#ffd84a" : "#fff"); sled(r, sx, Math.round(r.y), now, 0); } }); }
     ents.sort((a, b) => a.y - b.y).forEach(e => e.f());
     if (aim !== null) { R(PX - 30, aim, 4, 1, "#ffd84a88"); }
     // 위쪽 작은 지도
     R(100, 2, 120, 4, "#00000022"); R(218, 1, 2, 6, "#333"); racers.forEach(r => R(100 + Math.min(1, r.x / RACE_LEN) * 116, r.q.me ? 0 : 2, r.q.me ? 4 : 3, r.q.me ? 7 : 3, r.col));
     g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = "center"; g.font = "bold 12px sans-serif";
-    for (const r of racers) { const sx = (r.x - camX + PX - 14) * 2; if (sx < -60 || sx > VW * 2 + 60) continue; const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = sx - 6 - w / 2, y = r.y * 2 - 4; g.fillStyle = "#00000066"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }
+    for (const r of racers) { const sx = (r.x - camX - 9) * 2; if (sx < -60 || sx > VW * 2 + 60) continue; const nm = r.q.me ? "⭐ " + r.q.name : r.q.name, w = g.measureText(nm).width + 8, x = sx - 6 - w / 2, y = r.y * 2 - 4; g.fillStyle = "#00000066"; g.fillRect(x - w / 2, y - 11, w, 15); g.fillStyle = r.q.me ? "#ffd84a" : "#fff"; g.fillText(nm, x, y); }
     g.textAlign = "left"; g.font = "bold 16px sans-serif"; g.fillStyle = "#2a3a5a"; g.fillText(`🪙 ${coins}`, 10, 22); if (boost > 0) { g.fillStyle = "#e08a00"; g.fillText("⭐ 쌩쌩!", 10, 44); }
     g.textAlign = "center";
     if (st === "count" && now < t0) { g.font = "bold 28px sans-serif"; g.fillStyle = "#2a3a5a"; g.fillText("친구들을 기다려요…", VW, VH); }
@@ -2400,7 +2400,7 @@ async function sledRace(on) { // on: 같이 놀기 친구와 경주할 때 { hos
       if (r.x >= RACE_LEN) { r.done = 1; order.push(r); if (!r.q.me) { r.say = order.length === 1 ? "🏆" : "🎉"; r.sayT = now + 2; } if (on && r.q.me) putMe({ x: Math.round(r.x), y: Math.round(r.y), v: 0, f: true }, true); }
     }
     if (on && !mine.done && st === "go" && now - sendT > .2) { sendT = now; putMe({ x: Math.round(mine.x), y: Math.round(mine.y), v: Math.round(mine.v) }); }
-    camX = mine.x;
+    camX = mine.x - (PX - 5); // 썰매 가운데(r.x)가 화면 PX - 5에 오도록: 돌·별·눈길·결승선과 같은 자리에서 부딪힌다
     if (mine.done && st === "go") { st = "end"; t0 = now; const k = order.indexOf(mine); msg.textContent = k === 0 ? "🏆 1등으로 들어왔어요!" : `🏁 ${k + 1}등으로 들어왔어요!`; Sound.fx(k === 0 ? "level" : "good"); if (on && racers.some(r => r.q.remote && !r.done && !r.gone)) msg.textContent += " 친구들을 기다려요…"; }
     info.textContent = st === "count" ? "준비~" : `${Math.min(100, Math.round(mine.x / RACE_LEN * 100))}%`;
   };
