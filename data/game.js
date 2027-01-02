@@ -38,7 +38,7 @@ const itemOf = id => ALL.find(i => i.id === id);
 // ───────── 저장 ─────────
 const KEY = "quiz-village-v1";
 const PLOTS = [[8, 40], [10, 40], [12, 40], [8, 42], [10, 42], [12, 42]]; // 텃밭 칸
-const fresh = () => ({ name: "", look: 0, coin: 0, exp: 0, lv: 1, combo: 0, own: [], hat: null, pet: null, shoes: false, placed: {}, stat: {}, used: {}, gift: "", music: true, done: false, fish: {}, fishDone: false, mail: "", bun: "", found: 0, clothes: [], outfit: null, rec: {}, gran: "", tagWin: 0, plots: PLOTS.map(() => ({ c: null })), veg: [], cropBook: {}, cropGold: {}, seeds: {}, cake: false, room: "", hog: { day: "", done: false }, broom: false, magic: [], spells: [], x: 6, y: 13 });
+const fresh = () => ({ name: "", look: 0, coin: 0, exp: 0, lv: 1, combo: 0, own: [], hat: null, pet: null, shoes: false, placed: {}, stat: {}, used: {}, gift: "", music: true, done: false, fish: {}, fishDone: false, mail: "", bun: "", found: 0, clothes: [], outfit: null, rec: {}, gran: "", tagWin: 0, plots: PLOTS.map(() => ({ c: null })), veg: [], cropBook: {}, cropGold: {}, seeds: {}, cake: false, room: "", hog: { day: "", done: false }, broom: false, magic: [], spells: [], hand: "wand", broomSel: "", x: 6, y: 13 });
 let S = fresh();
 function save() { try { const h = HOUSES.find(h => h.id === P.map); [S.x, S.y] = P.map === "town" ? [P.x, P.y] : h ? [h.door[0], h.door[1] + 1] : P.map.startsWith("hog") ? [HOG_DOOR[0], 4] : [6, 13]; localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } }
 const rec = (k, d) => (S.rec || (S.rec = {}))[k] || (S.rec[k] = d); // 놀이 기록
@@ -658,6 +658,7 @@ addEventListener("keydown", e => {
   if (d !== undefined || okKey || esc) e.preventDefault();
   if (d !== undefined) { if (nav) navKey(d); else if (!busy && P.map !== "title" && !held.includes(d)) { held.push(d); tap = d; } return; }
   if (e.repeat) return;
+  if (nav && nav.tab && (e.code === "Tab" || e.code === "KeyQ")) { e.preventDefault(); return nav.tab(); } // 가방 탭 바꾸기
   if (okKey) { if (advance) advance(); else if (nav && nav.btns[nav.i]) nav.btns[nav.i].click(); else if (!nav) act(interact); }
   else if (esc) { if (advance) advance(); else if (nav && nav.cancel) nav.cancel(); else if (!nav) act(openMenu); }
   else if ((e.code === "KeyC" || e.code === "KeyJ") && !nav && !advance) jump();
@@ -1165,7 +1166,7 @@ async function cook(f) {
 }
 async function cropBookPanel() {
   const have = v => S.veg.filter(x => x.id === v).length;
-  await grid("작물 도감", `${CROPS.filter(c => S.cropBook[c.id]).length} / ${CROPS.length}`, CROPS.map(c => { const n = S.cropBook[c.id] || 0; return {
+  await grid("🌱 작물 도감", `${CROPS.filter(c => S.cropBook[c.id]).length} / ${CROPS.length}`, CROPS.map(c => { const n = S.cropBook[c.id] || 0; return {
     icon: itemIcon({ icon: c.icon }), name: n ? c.name + (S.cropGold[c.id] ? " ✨" : "") : "? ? ?", sub: n ? `${n}번 수확${have(c.id) ? ` · ${have(c.id)}개 있음` : ""}` : "", cls: n ? "" : "unknown",
     desc: n ? c.fact.replace(/\n/g, " ") : "텃밭에 씨앗을 심어 키워 봐요!" }; }), 4);
 }
@@ -1497,9 +1498,9 @@ async function hogTalk(q) {
 
 // ───────── 다이애건 앨리와 마법 교실 ─────────
 // 지팡이 가게(올리밴더)와 퀴디치 용품점에서 지팡이·빗자루를 사고, 지팡이가 있으면 마법 교실에서 주문을 배운다
-const myBroom = () => MAGIC.filter(m => m.speed && S.magic.includes(m.id)).sort((a, b) => b.speed - a.speed)[0]; // 가진 것 중 제일 빠른 빗자루
-const broomSpeed = () => (myBroom() || { speed: 1.5 }).speed;
-const hasBroom = () => S.broom || OP() || !!myBroom();
+const myBroom = () => { if (S.broomSel === "none") return null; const L = ownedBrooms(); return L.find(b => b.id === S.broomSel) || L.sort((a, b) => b.speed - a.speed)[0] || null; }; // 장비에서 고른 빗자루 (안 골랐으면 제일 빠른 것)
+const broomSpeed = () => (myBroom() || BROOM0).speed;
+const hasBroom = () => OP() || !!myBroom();
 async function magicShop(k) {
   const list = MAGIC.filter(m => m.shop === k.shop), who = k.name, title = k.shop === "wand" ? "🪄 올리밴더 지팡이 가게" : "🧹 퀴디치 용품점"; let i = 0;
   k.dir = (P.dir + 2) % 4; await say(who, k.hi); k.dir = k.face;
@@ -1510,7 +1511,7 @@ async function magicShop(k) {
     if (S.magic.includes(it.id)) { await say(who, `${josa(it.name, "은/는")} 벌써 ${ME.nick} 거란다!`); continue; }
     if (!canPay(it.price)) { Sound.fx("bad"); await say(who, `${josa(it.name, "은/는")} ${won(it.price)}이란다.\n${won(it.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); continue; }
     if (await ask(who, `${it.name}, ${won(it.price)}이란다.\n${ME.call}, 이걸로 할래?`, ["살래요!", "더 볼래요"]) !== 0) continue;
-    spend(it.price); S.magic.push(it.id); Sound.fx("buy"); hud(); save();
+    spend(it.price); S.magic.push(it.id); if (it.speed) S.broomSel = it.id; if (it.id === "wand") S.hand = "wand"; Sound.fx("buy"); hud(); save(); // 새로 산 건 바로 낀다
     if (it.id === "wand") await say(who, "오호… 지팡이가 너를 골랐구나! ✨\n소중히 다루렴.", "이제 마법 교실에 가면\n플리트윅 교수님께 주문을 배울 수 있단다.");
     else await say(who, `${josa(it.name, "을/를")} 손에 넣었다!\n이제 빗자루를 타면 ${myBroom().name}로 날아요. 슈웅~`);
   }
@@ -1518,7 +1519,7 @@ async function magicShop(k) {
 async function flitwick(q) {
   if (S.spells.includes(SPELL.id)) return say(q.name, pick([`'윙가르디움 레비오우사'는 잘 쓰고 있니?\n메뉴의 🪄${ui(" 또는 V 키", "")}로 주문을 외우면\n바로 앞의 친구나 물건이 둥둥 떠오른단다!`, "휙, 톡! 지팡이를 흔드는 것 잊지 말고!\n'레비오-우-사'란다. 허허."]));
   await say(q.name, `반갑구나, ${ME.call}! 나는 주문을 가르치는 플리트윅 교수란다.\n오늘 배울 주문은 물건을 둥둥 띄우는\n'윙가르디움 레비오우사'야!`);
-  if (!S.magic.includes("wand")) return say(q.name, "그런데 마법 지팡이가 없구나!\n지팡이가 있어야 마법을 배울 수 있단다.", "연회장 오른쪽 문으로 나가면 다이애건 앨리가 있어.\n올리밴더 가게에서 지팡이를 사 오렴!");
+  if (!S.magic.includes("wand") && !OP()) return say(q.name, "그런데 마법 지팡이가 없구나!\n지팡이가 있어야 마법을 배울 수 있단다.", "연회장 오른쪽 문으로 나가면 다이애건 앨리가 있어.\n올리밴더 가게에서 지팡이를 사 오렴!");
   if (await ask(q.name, `수업료는 ${won(SPELL.price)}이란다.\n배워 볼래?`, ["배울래요!", "다음에 할래요"]) !== 0) return say(q.name, "그래, 준비되면 언제든 오렴!");
   if (!canPay(SPELL.price)) { Sound.fx("bad"); return say(q.name, `${won(SPELL.price - S.coin)}이 더 필요하구나.\n퀴즈를 풀고 다시 오렴!`); }
   spend(SPELL.price); Sound.fx("buy"); hud(); save();
@@ -1589,12 +1590,84 @@ function leviPick() { // 바로 앞 친구나 물건 → 없으면 펫 → 없�
 }
 function castLevi() {
   if (!S.spells.includes(SPELL.id)) return;
-  if (!S.magic.includes("wand")) { Sound.fx("bad"); return toast("마법 지팡이가 있어야 주문을 쓸 수 있어요!"); }
+  if (!S.magic.includes("wand") && !OP()) { Sound.fx("bad"); return toast("마법 지팡이가 있어야 주문을 쓸 수 있어요!"); }
+  if (S.hand !== "wand" && !OP()) { Sound.fx("bad"); return toast("마법 지팡이를 손에 들어야 해요! 메뉴의 ⚔️ 장비에서 들어요"); }
   if (tNow - levi.t < 1.2) return; // 연달아 누르면 잠깐 기다렸다가, 새로 외우면 새 대상이 떠오른다
   const [o, x, y, name] = leviPick(); startLevi(o, x, y);
   Sound.fx("ok"); Sound.speak("윙가르디움 레비오우사", false); toast(`🪄 윙가르디움 레비오우사! ${josa(name || "물건", "이/가")} 둥둥~`);
 }
 
+// ───────── 장비 (RPG처럼 칸마다 골라 끼기) ─────────
+// 모자·옷·신발(왼쪽), 손·마법 장비·펫(오른쪽). 가방의 '장비' 탭에서도 바로 끼고 뺄 수 있다
+const BROOM0 = { id: "oldbroom", name: "덤블도어의 빗자루", icon: "🧹", speed: 1.5, color: "#8a5a32", desc: "호그와트 관문을 모두 통과하고 덤블도어 교수님께 받은 빗자루." };
+const GEAR = [
+  { id: "hat", icon: "🎩", name: "모자", where: "모자·옷 가게", list: () => ALL.filter(it => it.type === "hat" && !it.shoes && S.own.includes(it.id)), cur: () => S.hat, set: v => { S.hat = v; } },
+  { id: "hand", icon: "🪄", name: "손", where: "다이애건 앨리의 올리밴더 가게", list: () => MAGIC.filter(m => m.shop === "wand" && S.magic.includes(m.id)), cur: () => S.hand && S.magic.includes(S.hand) ? S.hand : null, set: v => { S.hand = v || ""; } },
+  { id: "cloth", icon: "👕", name: "옷", where: "모자·옷 가게", list: () => S.clothes.map(id => OUTFITS.find(o => o.id === id)).filter(Boolean), cur: () => S.outfit || null, set: v => { S.outfit = v; }, none: "원래 옷" },
+  { id: "magic", icon: "🧹", name: "마법 장비", where: "덤블도어 교수님의 선물이나 다이애건 앨리의 퀴디치 용품점", list: () => ownedBrooms(), cur: () => (myBroom() || {}).id || null, set: v => { S.broomSel = v || "none"; } },
+  { id: "feet", icon: "👟", name: "신발", where: "모자·옷 가게의 번개 운동화", list: () => ALL.filter(it => it.shoes && S.own.includes(it.id)), cur: () => S.shoes && S.own.includes("shoes") ? "shoes" : null, set: v => { S.shoes = !!v; } },
+  { id: "pet", icon: "🐾", name: "펫", where: "펫 가게", list: () => ALL.filter(it => it.type === "pet" && S.own.includes(it.id)), cur: () => S.pet, set: v => { S.pet = v; Object.assign(pet, { px: P.px, py: P.py }); } },
+];
+const ownedBrooms = () => [...(S.broom ? [BROOM0] : []), ...MAGIC.filter(m => m.speed && S.magic.includes(m.id))];
+const gearPic = (g, it) => g.id === "cloth" ? outfitPic(it.id) : itemIcon(it);
+const gearOf = it => GEAR.find(g => g.list().some(x => x.id === it.id));
+function setGear(g, v) {
+  g.set(v); save(); if (Net.room) Net.push(true);
+  if (g.id === "magic" && flying && !myBroom()) toggleBroom(); // 빗자루를 빼면 내린다 (내릴 수 없는 곳이면 그대로)
+}
+function drawWand(g, x, y) { const R = (a, b, w, h, c) => { g.fillStyle = c; g.fillRect(a, b, w, h); }; R(x, y, 1, 7, "#6a4022"); R(x - 1, y + 5, 3, 2, "#4a2a16"); R(x, y - 1, 1, 1, "#fff6b0"); }
+function gearDoll() { // 가운데 내 모습: 장비를 낀 그대로
+  const [c, g] = mk(40, 40), b = myBroom(), pt = S.pet && itemOf(S.pet);
+  if (b && GEAR[3].cur()) { for (let i = 0; i < 26; i++) { g.fillStyle = b.color || "#8a5a32"; g.fillRect(6 + i, 34 - Math.round(i * .5), 1, 2); } for (let j = 0; j < 6; j++) { g.fillStyle = j % 2 ? "#e0b050" : "#c8903a"; g.fillRect(1 + j, 34 + (j % 3) - 1, 1, 4); } }
+  g.drawImage(charSprite(myLook(), 0, 0), 12, 11 - HEADROOM + 2);
+  if (GEAR[1].cur()) drawWand(g, 26, 19);
+  if (pt) g.drawImage(iconSprite(pt.icon, 11), 28, 28);
+  c.className = "doll"; return c;
+}
+async function equipPanel() {
+  let i = 0;
+  for (;;) {
+    const picked = await new Promise(res => {
+      const p = $("#panel"); p.classList.remove("hide");
+      p.innerHTML = `<h2><div>⚔️ 장비</div><span></span></h2><div class="gear"><div class="gcol L"></div><div class="gmid"></div><div class="gcol R"></div></div><div class="grid quick"></div><div class="foot"></div>`;
+      p.querySelector("h2 span").textContent = `낀 장비 ${GEAR.filter(g => g.cur()).length} / ${GEAR.length}`;
+      const mid = p.querySelector(".gmid"), st = document.createElement("div"), b = myBroom(); mid.append(gearDoll(), st); st.className = "gstat";
+      st.textContent = [`👟 달리기: ${S.shoes && S.own.includes("shoes") ? "번개처럼 빨라요" : "보통"}`, `🧹 날기: ${b ? b.speed + "배 빠르기" : "못 해요"}`, `🪄 마법: ${GEAR[1].cur() ? S.spells.length ? "주문 " + S.spells.length + "개" : "아직 안 배웠어요" : "지팡이를 안 들었어요"}`].join("\n");
+      const btns = [], done = v => { nav = null; res(v); };
+      GEAR.forEach((g, k) => {
+        const it = g.list().find(x => x.id === g.cur()), bt = document.createElement("button"), s = document.createElement("small");
+        bt.className = "card slot" + (it ? " have" : ""); bt.append(it ? gearPic(g, it) : itemIcon({ icon: g.icon }));
+        const nm = document.createElement("span"); nm.textContent = it ? it.name : g.id === "cloth" ? "원래 옷" : "비어 있어요"; s.textContent = g.name;
+        bt.append(s, nm); if (!it && g.id !== "cloth") bt.classList.add("empty"); bt.onclick = () => done(k);
+        p.querySelector(k % 2 ? ".gcol.R" : ".gcol.L").append(bt); btns.push(bt);
+      });
+      const q = p.querySelector(".quick"), x = document.createElement("button"); x.className = "card"; x.textContent = "닫기"; x.onclick = () => done(-1); q.append(x); btns.push(x);
+      p.querySelector(".foot").textContent = ui("칸을 고르고 Space, X 키를 누르면 닫혀요", "칸을 눌러서 장비를 골라 껴요");
+      setNav(btns, 2, () => done(-1), i); nav.onfocus = k => { const g = GEAR[k]; p.querySelector(".foot").textContent = g ? `${g.icon} ${g.name}: ${g.list().length ? `가진 것 ${g.list().length}개 중에서 골라요` : `아직 없어요. ${g.where}에서 구할 수 있어요`}` : "장비 창을 닫아요"; };
+    });
+    if (picked < 0) { Sound.fx("back"); $("#panel").classList.add("hide"); return; }
+    i = picked; const g = GEAR[picked], L = g.list();
+    if (!L.length) { Sound.fx("bad"); $("#panel").classList.add("hide"); await say("⚔️ 장비", `아직 ${g.name} 칸에 낄 장비가 없어요.\n${g.where}에서 구할 수 있어요!`); continue; }
+    const opts = [null, ...L], cur = g.cur();
+    const k = await grid(`${g.icon} ${g.name}`, `${L.length}개`, opts.map(it => ({ icon: it ? gearPic(g, it) : itemIcon({ icon: g.id === "cloth" ? "👕" : "✖️" }), name: it ? it.name : g.none || "빼기", sub: (it ? it.id : null) === cur ? "끼고 있어요" : "", cls: (it ? it.id : null) === cur ? "have" : "", desc: it ? it.desc || "" : g.id === "cloth" ? "처음 입던 옷으로 갈아입어요." : "이 칸을 비워요." })), 4, Math.max(0, opts.findIndex(it => (it ? it.id : null) === cur)));
+    if (k < 0) continue;
+    const v = opts[k] ? opts[k].id : null; if (v === cur) continue;
+    setGear(g, v); Sound.fx("buy"); toast(v ? `${g.icon} ${josa(opts[k].name, "을/를")} 꼈어요!` : `${g.icon} ${g.name} 칸을 비웠어요`);
+  }
+}
+// ───────── 도감 (물건·작물·물고기) ─────────
+async function dexMenu() {
+  let i = 0;
+  for (;;) {
+    const D = [["📦", "물건 도감", `${S.own.length} / ${ALL.length}`, "가게에서 모은 물건을 봐요"], ["🌱", "작물 도감", `${CROPS.filter(c => S.cropBook[c.id]).length} / ${CROPS.length}`, "텃밭에서 키운 작물을 봐요"], ["🐟", "물고기 도감", `${FISH.filter(f => S.fish[f.id]).length} / ${FISH.length}`, "연못에서 낚은 물고기를 봐요"]];
+    i = await grid("📖 도감", "", D.map(([e, n, c, d]) => ({ icon: itemIcon({ icon: e }), name: n, sub: c, desc: d })), 3, i);
+    if (i < 0) return;
+    if (i === 0) await itemDex(); else if (i === 1) await cropBookPanel(); else await fishDex();
+  }
+}
+
+function itemDex() { return grid("📦 물건 도감", `${S.own.length} / ${ALL.length}`, ALL.map(it => { const o = S.own.includes(it.id); return { icon: itemIcon(it), name: o ? it.name : "? ? ?", cls: o ? "" : "unknown", desc: o ? it.desc : "아직 만나지 못했어요." }; }), 7); }
+function fishDex() { return grid("🐟 물고기 도감", `${FISH.filter(f => S.fish[f.id]).length} / ${FISH.length}`, FISH.map(f => { const n = S.fish[f.id] || 0; return { icon: itemIcon({ icon: f.icon }), name: n ? f.name : "? ? ?", sub: n ? `${n}번 낚음` : "", cls: n ? "" : "unknown", desc: n ? f.say : "연못에서 낚시를 해 봐요!" }; }), 5); }
 // ───────── 마법 빗자루 ─────────
 // 마을에서만 탈 수 있다. 타고 있으면 집·나무·연못 위로도 날아가고 조금 더 빠르다. 내릴 때는 빈 땅 위에서
 let flying = false;
@@ -2202,7 +2275,8 @@ async function talk(n) {
 // ───────── 가게 · 메뉴 ─────────
 function face(look) { const [c, g] = mk(18, 18); g.drawImage(charSprite(look, 0, 0), 1, -4); return c; }
 function itemIcon(it) { if (it.icon) { const [c, g] = mk(20, 20); g.drawImage(iconSprite(it.icon, 20), 0, 0); return c; } const [c, g] = mk(20, 20); g.drawImage(charSprite({ ...LOOKS[S.look], hat: { sprite: it.sprite, color: it.color || "#e0483e" } }, 0, 0), 2, 0); return c; }
-function grid(title, right, cards, cols, start = 0, foot = ui("X 키를 누르면 닫혀요", "아이템을 톡 눌러 봐요")) {
+function grid(title, right, cards, cols, start = 0, foot = ui("X 키를 누르면 닫혀요", "아이템을 톡 눌러 봐요"), tabs = null) { // tabs: { list: [이름…], cur } → 탭을 고르면 -10-k
+
   return new Promise(res => {
     if (portrait()) cols = Math.min(cols, 3);
     const p = $("#panel"); p.classList.remove("hide"); p.innerHTML = `<h2><div></div><span></span></h2><div class="grid"></div><div class="foot"></div>`;
@@ -2211,7 +2285,8 @@ function grid(title, right, cards, cols, start = 0, foot = ui("X 키를 누르�
     const done = i => { nav = null; Sound.fx(i < 0 ? "back" : "ok"); res(i); };
     const btns = cards.map((c, i) => { const b = document.createElement("button"); b.className = "card " + (c.cls || ""); if (c.icon) b.append(c.icon); b.append(c.name); if (c.sub) { const s = document.createElement("small"); s.textContent = c.sub; b.append(s); } b.onclick = () => done(i); g.append(b); return b; });
     const x = document.createElement("button"); x.className = "card"; x.textContent = "나가기"; x.onclick = () => done(-1); g.append(x); btns.push(x);
-    setNav(btns, cols, () => done(-1), 0); nav.onfocus = i => f.textContent = (cards[i] && cards[i].desc) || foot; focus(Math.min(start, btns.length - 1));
+    if (tabs) { const row = document.createElement("div"); row.className = "tabs"; tabs.list.forEach((t, k) => { const b = document.createElement("button"); b.textContent = t; if (k === tabs.cur) b.className = "cur"; b.onmousedown = e => e.preventDefault(); b.onclick = () => { if (k !== tabs.cur) done(-10 - k); }; row.append(b); }); g.before(row); }
+    setNav(btns, cols, () => done(-1), 0); if (tabs) nav.tab = () => done(-10 - (tabs.cur + 1) % tabs.list.length); nav.onfocus = i => f.textContent = (cards[i] && cards[i].desc) || foot; focus(Math.min(start, btns.length - 1));
   });
 }
 async function clothesShop(k) {
@@ -2231,7 +2306,7 @@ async function clothesShop(k) {
     if (await ask(who, `${o.name}, ${won(o.price)}이에요.\n${ME.call}, 이 옷으로 할래요?`, ["살래요!", "더 볼래요"]) !== 0) continue;
     spend(o.price); S.clothes.push(o.id); hud(); $("#panel").classList.add("hide");
     await fade(() => { S.outfit = o.id; }); Sound.fx("buy"); save(); if (Net.room) Net.push(true);
-    await say(who, `${josa(o.name, "을/를")} 샀어요! 바로 입어 봤는데 정말 잘 어울려요! ✨`, "다른 옷으로 바꾸고 싶으면\n메뉴의 👕 옷 갈아입기에서 언제든 골라 입을 수 있어요!");
+    await say(who, `${josa(o.name, "을/를")} 샀어요! 바로 입어 봤는데 정말 잘 어울려요! ✨`, "다른 옷으로 바꾸고 싶으면\n메뉴의 ⚔️ 장비에서 언제든 골라 입을 수 있어요!");
   }
 }
 async function shop(k) {
@@ -2260,17 +2335,15 @@ async function checkAll() {
 async function menu() {
   let i = 0;
   for (;;) {
-    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) || S.magic.includes("wand") ? [["spell", "🪄", "마법책", S.spells.includes(SPELL.id) ? "쓸 수 있는 마법을 보고 외워요" + ui(" (V 키)", "") : "배울 수 있는 마법을 봐요"]] : []), ...(hasBroom() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
+    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "일반 물건을 놓고, 장비를 끼고 빼요"], ["gear", "⚔️", "장비", "모자·옷·신발·지팡이·빗자루·펫을 골라 껴요"], ["book", "📖", "도감", "물건·작물·물고기를 얼마나 모았는지 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.spells.includes(SPELL.id) || S.magic.includes("wand") ? [["spell", "🪄", "마법책", S.spells.includes(SPELL.id) ? "쓸 수 있는 마법을 보고 외워요" + ui(" (V 키)", "") : "배울 수 있는 마법을 봐요"]] : []), ...(hasBroom() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
     i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
     if (i < 0) return;
     const id = M[i][0];
     if (id === "bag" && await bag()) return;
-    if (id === "book") await grid("도감", `${S.own.length} / ${ALL.length}`, ALL.map(it => { const o = S.own.includes(it.id); return { icon: itemIcon(it), name: o ? it.name : "? ? ?", cls: o ? "" : "unknown", desc: o ? it.desc : "아직 만나지 못했어요." }; }), 7);
-    if (id === "fish") await grid("물고기 도감", `${FISH.filter(f => S.fish[f.id]).length} / ${FISH.length}`, FISH.map(f => { const n = S.fish[f.id] || 0; return { icon: itemIcon({ icon: f.icon }), name: n ? f.name : "? ? ?", sub: n ? `${n}번 낚음` : "", cls: n ? "" : "unknown", desc: n ? f.say : "연못에서 낚시를 해 봐요!" }; }), 5);
-    if (id === "crop") await cropBookPanel();
-    if (id === "wear" && await wardrobe()) return;
+    if (id === "book") await dexMenu();
+    if (id === "gear") await equipPanel();
     if (id === "online") { await onlineMenu(); return; }
     if (id === "broom") { toggleBroom(); return; }
     if (id === "spell") { if (await spellBook()) return; }
@@ -2923,19 +2996,22 @@ function townMap() {
     close.onclick = done; setNav([close], 1, done);
   });
 }
+let bagTab = 0;
 async function bag() {
   let i = 0;
   for (;;) {
-    const list = ALL.filter(it => S.own.includes(it.id)), placed = Object.values(S.placed);
-    if (!list.length) { await say("가방", "아직 텅 비어 있어.\n퀴즈로 용돈을 모아서 가게에 가 보자!"); return false; }
-    const on = it => it.id === S.hat || it.id === S.pet || (it.shoes && S.shoes);
-    i = await grid("가방", `${list.length}개`, list.map(it => ({ icon: itemIcon(it), name: it.name, desc: it.desc, cls: on(it) || placed.includes(it.id) ? "have" : "", sub: on(it) ? (it.type === "pet" ? "함께 걷는 중" : "사용 중") : placed.includes(it.id) ? "방에 있음" : it.type === "toy" ? "놓기" : "사용하기" })), 6, i);
+    const placed = Object.values(S.placed), gear = [...GEAR.flatMap(g => g.list().map(it => ({ it, g })))], stuff = ALL.filter(it => S.own.includes(it.id) && !gear.some(x => x.it.id === it.id));
+    if (!stuff.length && !gear.length) { await say("가방", "아직 텅 비어 있어.\n퀴즈로 용돈을 모아서 가게에 가 보자!"); return false; }
+    const tabs = { list: [`📦 일반 물건 ${stuff.length}`, `⚔️ 장비 ${gear.length}`], cur: bagTab };
+    const foot = bagTab ? ui("장비를 고르면 끼거나 빼요. Tab 키로 탭을 바꿔요", "장비를 톡 누르면 끼거나 빼요") : ui("물건을 골라 집에 놓아요. Tab 키로 탭을 바꿔요", "물건을 톡 눌러서 집에 놓아요");
+    const cards = bagTab ? gear.map(({ it, g }) => { const on = g.cur() === it.id; return { icon: gearPic(g, it), name: it.name, sub: on ? `${g.icon} 끼고 있어요` : `${g.icon} ${g.name}`, cls: on ? "have" : "", desc: it.desc || "" }; })
+      : stuff.map(it => ({ icon: itemIcon(it), name: it.name, desc: it.desc, cls: placed.includes(it.id) ? "have" : "", sub: placed.includes(it.id) ? "방에 있음" : "놓기" }));
+    i = await grid("🎒 가방", `${stuff.length + gear.length}개`, cards, 4, i, foot, tabs);
+    if (i <= -10) { bagTab = -10 - i; i = 0; continue; }
     if (i < 0) return false;
-    const it = list[i];
-    if (it.type === "pet") { S.pet = S.pet === it.id ? null : it.id; Object.assign(pet, { px: P.px, py: P.py }); }
-    else if (it.shoes) S.shoes = !S.shoes;
-    else if (it.type === "hat") S.hat = S.hat === it.id ? null : it.id;
-    else if (P.map !== "home") await say("가방", `${josa(it.name, "은/는")} ${ME.nick}네 집 안에서 놓을 수 있어.`);
+    if (bagTab) { const { it, g } = gear[i], on = g.cur() === it.id; setGear(g, on ? null : it.id); Sound.fx("buy"); toast(on ? `${josa(it.name, "을/를")} 뺐어요` : `${g.icon} ${josa(it.name, "을/를")} 꼈어요!`); continue; }
+    const it = stuff[i];
+    if (P.map !== "home") await say("가방", `${josa(it.name, "은/는")} ${ME.nick}네 집 안에서 놓을 수 있어.`);
     else {
       const x = P.x + DX[P.dir], y = P.y + DY[P.dir];
       if (placed.includes(it.id)) { for (const k in S.placed) if (S.placed[k] === it.id) delete S.placed[k]; }
