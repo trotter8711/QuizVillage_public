@@ -306,9 +306,9 @@ function target() {
 function lookAt(x, y) {
   if (P.map === "town") {
     const h = HOUSES.find(h => h.door[0] === x && h.door[1] === y);
-    if (h && isNight() && h.id !== "home") return { x, y, name: h.name, act: "문이 닫혔어요", say: ["쿨쿨… 문이 꼭 닫혀 있어요.\n모두 잠들었나 봐요.", "똑똑! …대답이 없어요.\n밤이라 모두 자고 있나 봐요. 나도 집에 가야지!"] };
+    if (h && isNight() && h.id !== "home" && !OP()) return { x, y, name: h.name, act: "문이 닫혔어요", say: ["쿨쿨… 문이 꼭 닫혀 있어요.\n모두 잠들었나 봐요.", "똑똑! …대답이 없어요.\n밤이라 모두 자고 있나 봐요. 나도 집에 가야지!"] };
     if (h) return { h, x, y, name: h.name, act: "들어가기" };
-    if (y >= 2 && y <= 3 && HOG_DOOR.includes(x)) return { hog: 1, x, y, name: "호그와트 가는 길", act: S.lv < HOG_LV ? `Lv.${HOG_LV}부터 지나가요` : "지나가기" };
+    if (y >= 2 && y <= 3 && HOG_DOOR.includes(x)) return { hog: 1, x, y, name: "호그와트 가는 길", act: S.lv < HOG_LV && !OP() ? `Lv.${HOG_LV}부터 지나가요` : "지나가기" };
     if (isNight()) return null; // 밤에는 마을 친구들도 모두 집에 갔다
     const q = PEOPLE.find(q => q.room === "town" && q.x === x && q.y === y); if (q) return person(q, x, y);
     if (town.kind[at(x, y)] === "w") return { x, y, name: "꽁꽁 언 연못", act: "들여다보기", say: ["꽁꽁 언 연못 아래에서 물고기들이 헤엄쳐요. 뻐끔뻐끔!", "얼음이 반짝반짝! 연못 위쪽에 빨간 썰매가 있어요.\n썰매에 말을 걸면 썰매 경주를 할 수 있어요!"] };
@@ -477,7 +477,7 @@ function draw() {
     hint.style.left = css(Math.max(50, Math.min(vw - 50, t.x * T + 8 - cam.x))) + "px"; hint.style.top = css((t.hy ?? t.y) * T - (t.h ? 10 : 26) - cam.y) + "px"; }
 }
 function hogPortal(x, y) { // 마을 맨 위 마법 문: 돌기둥 두 개와 반짝이는 빛의 막
-  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(a, b, w, h); }, open = S.lv >= HOG_LV;
+  const R = (a, b, w, h, c) => { cx.fillStyle = c; cx.fillRect(a, b, w, h); }, open = S.lv >= HOG_LV || OP();
   for (const a of [x - 2, x + 26]) { R(a, y, 8, 30, "#4a4860"); R(a + 1, y, 6, 29, "#8a88a0"); R(a + 1, y + 8, 6, 1, "#74728a"); R(a + 1, y + 18, 6, 1, "#74728a"); R(a, y + 28, 8, 3, "#3a3848"); }
   R(x + 6, y, 20, 4, "#4a4860"); R(x + 6, y + 1, 20, 2, "#8a88a0");
   for (let i = 0; i < 24; i++) { const k = (Math.sin(tNow * 3 + i * .7) + 1) / 2; cx.globalAlpha = open ? .35 + k * .35 : .25; R(x + 6 + (i % 4) * 5, y + 4 + Math.floor(i / 4) * 4, 5, 4, open ? (i % 3 ? "#9a7aff" : "#ffd84a") : "#6a6880"); }
@@ -656,7 +656,7 @@ addEventListener("keydown", e => {
   else if ((e.code === "KeyC" || e.code === "KeyJ") && !nav && !advance) jump();
   else if (e.code === "KeyE" && Net.room) act(() => run(chatPanel));
   else if (e.code === "KeyR" && curQ) Sound.speak(curQ, curEn);
-  else if (e.code === "KeyB" && !nav && !advance && S.broom) act(toggleBroom);
+  else if (e.code === "KeyB" && !nav && !advance && (S.broom || OP())) act(toggleBroom);
   else if (e.code === "KeyM") { S.music = !S.music; Sound.set({ music: S.music }); toast(S.music ? "🎵 음악 켜기" : "🔇 음악 끄기"); }
   else if (nav && /^(Digit|Numpad)[1-9]$/.test(e.code)) { const b = nav.btns[+e.code.slice(-1) - 1]; if (b && !b.disabled && nav.num) b.click(); }
 });
@@ -1263,7 +1263,12 @@ function myState() {
   if (P.map === "title") return null; const pt = S.pet && itemOf(S.pet);
   return { n: ME.name.slice(0, 12), m: P.map, x: Math.round(P.px * 100) / 100, y: Math.round(P.py * 100) / 100, d: P.dir, w: P.moving ? 1 : 0, lk: JSON.stringify(myLook()), pt: pt ? pt.icon : "", j: jumps, e: myEmote.c ? myEmote.c + myEmote.k : "", c: myChat.c, ci: myChat.k, tr: tagMe.round, tc: tagMe.tc };
 }
-function joinRoom(code) { S.room = code; Net.start(ONLINE_URL, code, myPid, myState); updateEmoteBtn(); save(); }
+function joinRoom(code) { S.room = code; Net.start(ONLINE_URL, code, myPid, myState); updateEmoteBtn(); save(); if (OP()) setTimeout(() => toast("🛠️ 운영자 모드: 레벨·날짜·밤 제한 없이 어디든 갈 수 있어요"), 600); }
+// 운영자 모드 (버그 시험용): 운영자 방 코드로 들어온 운영자 이름이면 레벨·하루 한 번·밤 제한 없이 모든 곳에 갈 수 있다
+// 이름은 그대로 적지 않고 짧은 지문(FNV-1a)만 비교한다
+const OP_ROOM = "9999", OP_KEY = "hhethd";
+const nameKey = t => { let x = 2166136261; for (const c of String(t).trim()) { x ^= c.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; } return x.toString(36); };
+const OP = () => Net.room === OP_ROOM && nameKey(ME.name) === OP_KEY;
 function leaveRoom() { Net.stop(); S.room = ""; for (const id in friends) { friends[id].el.remove(); friends[id].bub.remove(); delete friends[id]; } updateEmoteBtn(); save(); }
 function updateEmoteBtn() {
   $("#b-emote").classList.toggle("hide", !Net.room); const g = tagLive();
@@ -1392,6 +1397,12 @@ function hogDraw(ents) { // 관문: 닫히면 빛나는 마법 창살, 열리면
 }
 async function hogEnter() {
   const T0 = "🏰 호그와트 가는 길", h = hogS();
+  if (OP()) { // 운영자: 관문을 다 열고 가거나, 날짜 제한 없이 퀴즈를 시험한다
+    const r = await ask(T0, "🛠️ 운영자 모드예요.\n어떻게 갈까요?", ["🛠️ 관문 다 열고 가기", "🪄 관문 퀴즈 시험하기", "그만두기"]);
+    if (r === 2 || r < 0) return;
+    Object.assign(hogRun, { open: r === 0 ? HOG_GATES.length : 0, harry: false }); hogRun.asked.clear();
+    hogSync(); Sound.fx("level"); return fade(() => warp("hogpath", 5, 38, 2));
+  }
   if (S.lv < HOG_LV) { Sound.fx("bad"); return say(T0, `반짝이는 마법 문이 꼭 닫혀 있어요.\n문에 이렇게 쓰여 있어요.\n'레벨 ${HOG_LV} 이상인 어린 마법사만 지나갈 수 있어요.'`, `지금 ${ME.nick}는 Lv.${S.lv}예요.\n퀴즈를 더 풀어서 레벨 ${HOG_LV}이 되면 다시 와요! 🪄`); }
   if (isNight()) return say(T0, "밤이라 마법 문이 잠들었어요. 쿨쿨…\n아침에 다시 와요!");
   if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 갈 수 없어요! 🏃"); }
@@ -1476,7 +1487,7 @@ async function hogTalk(q) {
 // 마을에서만 탈 수 있다. 타고 있으면 집·나무·연못 위로도 날아가고 조금 더 빠르다. 내릴 때는 빈 땅 위에서
 let flying = false;
 function toggleBroom() {
-  if (!S.broom) return;
+  if (!S.broom && !OP()) return;
   if (flying) {
     flying = false;
     if (!roomy(P.px, P.py)) { flying = true; Sound.fx("bad"); return toast("여기는 내릴 수 없어요. 빈 땅 위에서 내려요!"); }
@@ -1874,7 +1885,7 @@ async function family(f) { // 엄마는 퀴즈 이야기, 아빠는 용돈과 �
   try { await say(f.name, lines[i]); } finally { f.dir = f.face; }
 }
 async function enter(h) {
-  if (isNight() && h.id !== "home") return;
+  if (isNight() && h.id !== "home" && !OP()) return;
   if (tagLive()) { Sound.fx("bad"); return toast("술래잡기 중에는 집에 들어갈 수 없어요! 🏃"); }
   Sound.fx("door");
   const r = ROOMS[h.id]; await fade(() => warp(h.id, ...r.enter));
@@ -2133,7 +2144,7 @@ async function checkAll() {
 async function menu() {
   let i = 0;
   for (;;) {
-    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.broom ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
+    const M = [["map", "🗺️", "마을 지도", "마을 어디에 무엇이 있는지 봐요"], ["bag", "🎒", "가방", "모은 아이템을 쓰거나 놓아요"], ["book", "📖", "도감", "얼마나 모았는지 봐요"], ["fish", "🐟", "물고기 도감", "연못에서 낚은 물고기를 봐요"], ["wear", "👕", "옷 갈아입기", S.clothes.length ? `가진 옷 ${S.clothes.length}벌 중에서 골라 입어요` : "옷가게에서 옷을 사 보세요"], ["crop", "🌱", "작물 도감", "텃밭에서 키운 작물을 봐요"], ["online", "👫", Net.room ? `같이 놀기 (${Net.room})` : "같이 놀기", Net.room ? `친구 ${Net.list().length}명이 같이 있어요` : "가족 방 코드로 친구와 한 마을에서 놀아요"], ["stat", "🏆", "기록판", "퀴즈와 놀이 기록을 봐요"], ...(S.broom || OP() ? [["broom", "🧹", flying ? "빗자루에서 내리기" : "마법 빗자루", flying ? "빈 땅 위에서 내려요" : "마을 하늘을 날아다녀요" + ui(" (B 키)", "")]] : []),
       ["music", S.music ? "🎵" : "🔇", "음악 " + (S.music ? "켜짐" : "꺼짐"), "누르면 바뀌어요" + ui(" (M 키)", "")], ["title", "🏡", "처음 화면", "저장하고 처음 화면으로 가요"], ["name", "✏️", "이름 바꾸기", "지금 이름은 " + ME.name]];
     if (document.fullscreenEnabled) M.push(["full", "📱", "전체 화면", "화면을 가득 채우거나 되돌려요"]);
     i = await grid("메뉴", `💰 ${won(S.coin)}   ${clockText()}`, M.map(([, a, n, d]) => ({ icon: itemIcon({ icon: a }), name: n, desc: d })), 4, i);
