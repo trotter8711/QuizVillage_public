@@ -342,6 +342,7 @@ function lookAt(x, y) {
     if (t.bath) return { bath: 1, x, y, name: t.name, act: "목욕하기", hy: t.y };
     if (t.letter) return { letter: 1, x, y, name: t.name, act: "편지 보기", hy: t.y - (t.top ? 1 : 0) };
     if (t.go) return { go: t.go, x, y, name: t.name, act: "들어가기", hy: t.y };
+    if (t.quid) return { quid: 1, x, y, name: t.name, act: "들어가기", hy: t.y };
     if (t.name) return { x, y, name: t.name, act: t.act || "살펴보기", say: t.say, hy: t.y - (t.top ? 1 : 0) };
   }
   return null;
@@ -1994,6 +1995,7 @@ function interact() {
   else if (t.h) run(() => enter(t.h));
   else if (t.hog) run(hogEnter);
   else if (t.go) { Sound.fx("door"); run(() => fade(() => warp(t.go, ...ROOMS[t.go].enter))); }
+  else if (t.quid) run(quidEnter);
   else if (t.hg) run(() => hogTalk(t.hg));
   else if (t.item) run(async () => {
     const r = await ask(t.item.name, t.item.desc, ["그대로 두기", "가방에 넣기"], 0);
@@ -2636,6 +2638,342 @@ async function sledRace(on) { // on: 같이 놀기 친구와 경주할 때 { hos
   const got = `용돈 ${won(RACE_PRIZE[rank])}${coins ? ` + 동전 ${won(coins)}` : ""}을 받았어요!`;
   if (on) return say("🏁 같이 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 🏆\n${got}` : `${josa(order[0].q.name, "이/가")} 1등이에요! 다음엔 ${ME.nick}가 이길지도 몰라요!\n\n${got}`);
   await say("🏁 경주 결과", board, rank === 0 ? `${ME.call}, 1등이에요! 정말 멋지게 조종했어요! 🏆\n${got}` : `${order[0].q.name}: "${ME.call}, 정말 잘 달렸어!\n다음엔 네가 1등일지도 몰라!"\n\n${got}`);
+}
+// ───────── 퀴디치 경기장 ─────────
+// 호그와트 가는 길 중간 오른쪽 숲속 비밀 통로 → 퀴디치 시합 (레벨 15부터, 마법 빗자루가 있어야 해요)
+// 한 팀 7명: 추격꾼 3 (퀘플을 고리에 넣으면 10점), 몰이꾼 2 (블러저를 쳐서 상대를 방해), 파수꾼 1 (고리 3개를 지킴), 수색꾼 1 (황금 스니치를 잡으면 150점 + 경기 끝)
+// 시합은 3분. 스니치를 잡거나 3분이 지나면 끝나고, 점수가 높은 팀이 이겨요
+const QUID_LV = 15, QUID_TIME = 180, QUID_SNITCH_T = 50, QUID_PRIZE = { w: 300, d: 150, l: 60 };
+const QUID_ROLES = [
+  { id: "chaser", name: "추격꾼", icon: "🏐", n: 3, sp: 74, desc: "빨간 공 '퀘플'을 패스하고, 상대편 골대 고리 3개 중 하나에 던져 넣으면 10점!" },
+  { id: "beater", name: "몰이꾼", icon: "🏏", n: 2, sp: 72, desc: "방망이로 검은 공 '블러저'를 쳐서 상대 선수를 맞히고, 우리 편을 블러저에서 지켜요." },
+  { id: "keeper", name: "파수꾼", icon: "🧤", n: 1, sp: 66, desc: "우리 골대 고리 3개를 지키는 골키퍼! 날아오는 퀘플을 막아요." },
+  { id: "seeker", name: "수색꾼", icon: "✨", n: 1, sp: 80, desc: "작고 빠른 '황금 스니치'를 잡으면 150점! 그리고 경기가 바로 끝나요." },
+];
+const QUID_TEAMS = [{ name: "그리핀도르", icon: "🦁", cloth: "#b8302a", trim: "#ffd84a" }, { name: "슬리데린", icon: "🐍", cloth: "#2f7a45", trim: "#d8dce4" }];
+async function quidEnter() {
+  const T0 = "⚡ 비밀 통로";
+  if (!OP()) {
+    if (S.lv < QUID_LV) { Sound.fx("bad"); return say(T0, `나무 사이에 숨은 비밀 통로예요.\n저 너머에서 함성이 들려요! 📣`, `퀴디치 경기장은 레벨 ${QUID_LV}부터 들어갈 수 있어요.\n(지금은 레벨 ${S.lv})`); }
+    if (!ownedBrooms().length) { Sound.fx("bad"); return say(T0, "퀴디치는 빗자루를 타고 하는 경기예요!\n마법 빗자루가 있어야 들어갈 수 있어요.", "호그와트의 덤블도어 교수님께 받거나,\n다이애건 앨리의 퀴디치 용품점에서 살 수 있어요."); }
+  }
+  const broom = myBroom() || ownedBrooms().sort((a, b) => b.speed - a.speed)[0] || BROOM0;
+  if (await ask("⚡ 퀴디치 경기장", `비밀 통로 끝에 퀴디치 경기장이 있어요!\n🦁 그리핀도르 대 🐍 슬리데린, 한 경기는 3분이에요.\n${josa(broom.name, "을/를")} 타고 들어갈까요?`, ["들어갈래요!", "다음에 할래요"]) !== 0) return;
+  for (;;) {
+    const k = await grid("⚡ 포지션 고르기", "🦁 그리핀도르", QUID_ROLES.map(r => ({ icon: itemIcon({ icon: r.icon }), name: r.name, sub: `${r.n}명`, desc: r.desc })), 4, 0, "어떤 선수로 뛸까요? 고르면 설명을 볼 수 있어요");
+    if (k < 0) return;
+    const role = QUID_ROLES[k];
+    const how = { chaser: ui("방향키로 날고, Space로 패스·슛·뺏기!", "화면을 누른 곳으로 날아가고, 아래 단추로 패스·슛·뺏기!"), beater: ui("방향키로 날고, 블러저 가까이에서 Space로 휘둘러요!", "화면을 누른 곳으로 날아가고, 블러저 가까이에서 단추로 휘둘러요!"), keeper: ui("방향키로 고리 앞을 지키고, 퀘플을 막으면 Space로 던져요!", "화면을 누른 곳으로 움직여 고리를 지키고, 막은 퀘플은 단추로 던져요!"), seeker: ui(`방향키로 날다가 스니치 가까이에서 Space로 잡아요!`, "화면을 누른 곳으로 날다가 스니치 가까이에서 단추로 잡아요!") }[role.id];
+    const r = await ask(`${role.icon} ${role.name}`, `${role.desc}\n\n${how}`, ["시합 시작!", "다른 포지션 볼래요"]);
+    if (r !== 0) continue;
+    const out = await quidGame(role, broom);
+    if (!out) return say("⚡ 퀴디치 경기장", "다음에 또 시합하자!");
+    const [a, b] = out.score, kind = a > b ? "w" : a < b ? "l" : "d";
+    const bonus = out.goals * 20 + out.saves * 20 + out.hits * 10 + (out.caught === 0 && out.me === "seeker" ? 100 : 0), prize = QUID_PRIZE[kind] + bonus;
+    S.coin += prize; const rr = rec("quid", { n: 0, w: 0, d: 0, l: 0 }); rr.n++; rr[kind]++; hud(); save(); setTimeout(() => Sound.fx("coin"), 300);
+    const mine = [out.goals && `골 ${out.goals}번`, out.saves && `선방 ${out.saves}번`, out.hits && `블러저 명중 ${out.hits}번`, out.caught === 0 && out.me === "seeker" && "스니치 잡기!"].filter(Boolean).join(", ");
+    await say("🏆 퀴디치 결과", `🦁 그리핀도르 ${a} : ${b} 슬리데린 🐍\n${out.caught === 0 ? "✨ 그리핀도르가 황금 스니치를 잡았어요!" : out.caught === 1 ? "✨ 슬리데린이 황금 스니치를 잡았어요…" : "⏱ 3분이 다 됐어요!"}`,
+      `${kind === "w" ? "그리핀도르 승리! 🎉" : kind === "d" ? "비겼어요! 아슬아슬했어요!" : "아쉽게 졌어요. 다음엔 이길 수 있어요!"}${mine ? `\n${ME.nick}의 활약: ${mine}` : ""}\n용돈 ${won(prize)}을 받았어요!`);
+    if (await ask("⚡ 퀴디치 경기장", "한 번 더 시합할까요?", ["한 번 더!", "그만할래요"]) !== 0) return;
+  }
+}
+function quidGame(role, broom) {
+  return new Promise(resolve => {
+    $("#panel").classList.add("hide"); nav = null;
+    const box = $("#fish"); box.classList.remove("hide"); box.classList.add("race", "quid");
+    box.innerHTML = `<h2><div>⚡ 퀴디치 시합</div><span></span></h2><canvas width="640" height="360"></canvas><div class="msg"></div><div class="row"></div>`;
+    const c = box.querySelector("canvas"), g = c.getContext("2d"), msg = box.querySelector(".msg"), row = box.querySelector(".row"), info = box.querySelector("h2 span");
+    g.imageSmoothingEnabled = false; c.style.touchAction = "none";
+    const VW = 320, VH = 180, WW = 560, WH = 280, CX = WW / 2, CY = WH / 2, RX = WW / 2 - 14, RY = WH / 2 - 10;
+    const HOOPS = [[[26, CY - 40], [26, CY], [26, CY + 40]], [[WW - 26, CY - 40], [WW - 26, CY], [WW - 26, CY + 40]]]; // [0] 그리핀도르가 지키는 왼쪽, [1] 슬리데린이 지키는 오른쪽
+    const R = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), w, h); };
+    const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), rnd_ = (a, b) => a + Math.random() * (b - a);
+    const HAIR = ["#3a2418", "#5a3726", "#c8864a", "#e8c070", "#2a1a14", "#8a4a2a", "#d86a3a"];
+    const mySp = role.sp * (1 + (broom.speed - 1.5) * .35); // 빠른 빗자루일수록 빨리 난다
+    // 선수들
+    const P_ = [];
+    const spots = { chaser: [[205, CY - 45], [225, CY], [205, CY + 45]], beater: [[170, CY - 70], [170, CY + 70]], keeper: [[48, CY]], seeker: [[150, CY]] };
+    let myDone = false;
+    for (const t of [0, 1]) for (const r of QUID_ROLES) for (let i = 0; i < r.n; i++) {
+      const [sx, sy] = spots[r.id][i], me = !myDone && t === 0 && r.id === role.id && (r.n < 3 || i === 1);
+      if (me) myDone = true;
+      const tm = QUID_TEAMS[t], look = me ? { ...myLook(), cloth: tm.cloth, pants: "#3a3844", trim: tm.trim, tee: undefined, apron: undefined } : { hair: pick(HAIR), cloth: tm.cloth, pants: "#3a3844", trim: tm.trim, ...(Math.random() < .35 ? { long: true } : {}) };
+      const x = t ? WW - sx : sx;
+      P_.push({ t, role: r.id, i, me, look, x, y: sy, vx: 0, vy: 0, hx: x, hy: sy, stun: 0, cd: 0, face: t ? 1 : 3, sp: me ? mySp : r.sp * (t ? .93 : 1), hold: 0, swing: 0, said: "", saidT: 0 });
+    }
+    P_.forEach(p => { if (p.role === "seeker") p.need = p.t ? rnd_(38, 80) : rnd_(32, 72); });
+    const me = P_.find(p => p.me), keeperOf = t => P_.find(p => p.t === t && p.role === "keeper"), seekerOf = t => P_.find(p => p.t === t && p.role === "seeker");
+    const dirOf = t => t ? -1 : 1; // 공격 방향 (그리핀도르는 오른쪽으로)
+    // 공들
+    const Q = { x: CX, y: CY, vx: 0, vy: 0, holder: null, fly: null, tag: new Set() };
+    const BL = [0, 1].map(i => ({ x: CX, y: CY + (i ? 50 : -50), vx: 0, vy: 0, tgt: null, re: 0, hit: 0, by: -1, cd: 0 }));
+    const SN = { x: CX, y: CY, vx: 0, vy: 0, on: false, turn: 0, hide: 0, show: 8 }; // 스니치는 반짝 보였다가 한동안 숨는다
+    const snSeen = () => SN.on && SN.hide <= 0;
+    const score = [0, 0];
+    let off = 0, doneT = 0, caught = -1, goals = 0, saves = 0, hits = 0, st = "count", t0 = performance.now() / 1000, last = t0, alive = true, aim = null, camX = 0, camY = 0, endT = 0, actT = 0, quitT = 0, quit = false;
+    const keys = { u: 0, d: 0, l: 0, r: 0 };
+    quidGame.now = { P_, Q, BL, SN, score, me, HOOPS, get st() { return st; }, get time() { return gameT; }, act: () => action(), setT: v => { t0 = performance.now() / 1000 + off - 3 - v; }, sim: n => { for (let i = 0; i < n && alive; i++) { off += 1 / 30; step(performance.now() / 1000 + off); } } }; // 시험용 (sim: 시간을 빨리 감기)
+    let gameT = 0;
+    const say_ = (p, s, long) => { p.said = s; p.saidT = gameT + (long || 1.2); };
+    const note = s => { msg.textContent = s; };
+    // 움직이기
+    const clampEll = p => { const nx = (p.x - CX) / RX, ny = (p.y - CY) / RY, d = nx * nx + ny * ny; if (d > 1) { const k = 1 / Math.sqrt(d); p.x = CX + nx * k * RX; p.y = CY + ny * k * RY; } };
+    const steer = (p, tx, ty, sp, dt) => {
+      const dx = tx - p.x, dy = ty - p.y, d = Math.hypot(dx, dy), v = Math.min(sp, d * 4), k = d > .01 ? v / d : 0;
+      p.vx += (dx * k - p.vx) * Math.min(1, dt * 5); p.vy += (dy * k - p.vy) * Math.min(1, dt * 5);
+    };
+    const moveP = (p, dt) => { p.x += p.vx * dt; p.y += p.vy * dt; clampEll(p); if (Math.abs(p.vx) > 6) p.face = p.vx > 0 ? 3 : 1; };
+    // 퀘플: 잡기, 던지기
+    const grab = p => { Q.holder = p; Q.fly = null; p.hold = 0; };
+    const throwQ = (p, tx, ty, kind, speed, err = 0) => {
+      const ang = Math.atan2(ty - p.y, tx - p.x) + err, sp = speed || 150;
+      Q.holder = null; Q.x = p.x + Math.cos(ang) * 6; Q.y = p.y + Math.sin(ang) * 6; Q.vx = Math.cos(ang) * sp; Q.vy = Math.sin(ang) * sp;
+      Q.fly = { kind, t: p.t, by: p, tx, ty, life: kind === "shot" ? 2 : 1.1 }; Q.tag = new Set([p]); Sound.fx("toss");
+    };
+    const shoot = (p, hoop, err) => { throwQ(p, hoop[0], hoop[1], "shot", 150, err); Q.fly.hoop = hoop; };
+    const passTo = (p, q) => { throwQ(p, q.x + q.vx * .25, q.y + q.vy * .25, "pass", 165); Q.fly.to = q; };
+    const bestHoop = p => { const k = keeperOf(1 - p.t), H = HOOPS[1 - p.t]; return H.slice().sort((a, b) => Math.abs(b[1] - k.y) - Math.abs(a[1] - k.y) + (Math.random() - .5) * 20)[0]; };
+    const nearHoopOf = p => HOOPS[1 - p.t].slice().sort((a, b) => Math.abs(a[1] - p.y) - Math.abs(b[1] - p.y))[0];
+    const forwardMate = p => P_.filter(q => q !== p && q.t === p.t && q.role === "chaser" && q.stun <= 0).sort((a, b) => (b.x - a.x) * dirOf(p.t))[0];
+    const distGoal = p => Math.abs(HOOPS[1 - p.t][0][0] - p.x);
+    const stunP = (p, s) => { p.stun = s; p.vx *= .2; p.vy *= .2; if (Q.holder === p) { Q.holder = null; Q.vx = rnd_(-30, 30); Q.vy = rnd_(-30, 30); } say_(p, "💫", s); };
+    // 블러저 치기
+    const bludgerTarget = t => { // t 팀이 맞히고 싶은 상대
+      const opp = P_.filter(q => q.t !== t && q.stun <= 0 && q.role !== "beater");
+      const h = Q.holder && Q.holder.t !== t ? Q.holder : null, sk = SN.on ? seekerOf(1 - t) : null;
+      return h || (sk && sk.stun <= 0 ? sk : null) || opp.sort((a, b) => D(a, me) - D(b, me))[0];
+    };
+    const swingAt = (p, b) => {
+      const q = bludgerTarget(p.t); if (!q) return;
+      const dx = q.x - b.x, dy = q.y - b.y, d = Math.hypot(dx, dy) || 1;
+      b.vx = dx / d * 175; b.vy = dy / d * 175; b.hit = 1.3; b.by = p.t; b.byMe = !!p.me; b.cd = .5; b.tgt = q; b.re = 2.5; p.swing = .3; Sound.fx("boing");
+    };
+    // 내 행동 (Space / 단추)
+    const actLabel = () => {
+      if (me.stun > 0) return "💫 어질어질…";
+      if (role.id === "chaser") return Q.holder === me ? (distGoal(me) < 230 ? "🏐 슛!" : "🏐 앞으로 패스") : Q.holder && Q.holder.t === 0 ? "🙋 패스 줘!" : Q.holder ? "💥 뺏기" : "🏐 잡기";
+      if (role.id === "beater") return "🏏 휘두르기";
+      if (role.id === "keeper") return Q.holder === me ? "🏐 던지기" : "🧤 막기";
+      return SN.on && SN.hide <= 0 ? "✨ 스니치 잡기" : "✨ 스니치 찾는 중…";
+    };
+    const action = () => {
+      if (st !== "go" || me.stun > 0 || gameT - actT < .25) return; actT = gameT;
+      if (role.id === "chaser") {
+        if (Q.holder === me) { if (distGoal(me) < 230) shoot(me, nearHoopOf(me), rnd_(-.05, .05)); else { const q = forwardMate(me); if (q) passTo(me, q); } return; }
+        if (Q.holder && Q.holder.t === 0) { const h = Q.holder; if (h.role === "keeper" || h.role === "chaser") { passTo(h, me); say_(h, "👍"); } return; }
+        if (Q.holder && D(Q.holder, me) < 18) { if (Math.random() < .65) { const h = Q.holder; grab(me); say_(h, "😮"); note("💥 퀘플을 뺏었어요!"); Sound.fx("good"); } else { note("앗, 놓쳤어요! 다시 해 봐요!"); Sound.fx("bad"); } return; }
+        if (!Q.holder && D(Q, me) < 16) { grab(me); Sound.fx("ok"); }
+        return;
+      }
+      if (role.id === "beater") {
+        me.swing = .3; const b = BL.filter(b => D(b, me) < 24).sort((a, b) => D(a, me) - D(b, me))[0];
+        if (b) { swingAt(me, b); note("🏏 딱! 블러저를 날렸어요!"); } else Sound.fx("toss");
+        return;
+      }
+      if (role.id === "keeper") {
+        if (Q.holder === me) { const q = forwardMate(me); if (q) passTo(me, q); return; }
+        if (Q.fly && Q.fly.t === 1 && D(Q, me) < 18) { grab(me); saves++; note("🧤 막았어요! 멋진 선방!"); Sound.fx("good"); }
+        return;
+      }
+      if (role.id === "seeker" && SN.on && SN.hide <= 0 && D(SN, me) < 15) {
+        if (Math.random() < .8) { caught = 0; score[0] += 150; Sound.fx("level"); note("✨ 황금 스니치를 잡았어요! +150점!"); endGame(); }
+        else { note("앗, 손끝에서 빠져나갔어요! 다시!"); SN.turn = 0; Sound.fx("bad"); }
+      }
+    };
+    // 조종: 방향키, 화면 누르기
+    const onKey = e => {
+      const k = { ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r" }[e.code];
+      if (k || e.code === "Space" || e.code === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (k) keys[k] = e.type === "keydown" ? 1 : 0;
+      if (e.type === "keydown" && !e.repeat && (e.code === "Space" || e.code === "Enter" || e.code === "KeyZ")) action();
+      if (e.type === "keydown" && (e.code === "Escape" || e.code === "KeyX" || e.code === "Backspace")) { e.preventDefault(); e.stopImmediatePropagation(); askQuit(); }
+    };
+    addEventListener("keydown", onKey, true); addEventListener("keyup", onKey, true);
+    const toW = e => { const r = c.getBoundingClientRect(); return { x: camX + (e.clientX - r.left) / r.width * VW, y: camY + (e.clientY - r.top) / r.height * VH }; };
+    c.addEventListener("pointerdown", e => { e.preventDefault(); c.setPointerCapture(e.pointerId); aim = toW(e); });
+    c.addEventListener("pointermove", e => { if (aim) aim = toW(e); });
+    ["pointerup", "pointercancel"].forEach(t => c.addEventListener(t, () => { aim = null; }));
+    // 컴퓨터 선수들
+    const ai = (p, dt) => {
+      const dir = dirOf(p.t), opp = 1 - p.t, H = HOOPS[opp], goalX = H[0][0];
+      if (p.role === "chaser") {
+        if (Q.holder === p) {
+          p.hold += dt;
+          const foe = P_.find(q => q.t === opp && q.role === "chaser" && q.stun <= 0 && D(q, p) < 18);
+          if (Math.abs(goalX - p.x) < 115 && p.hold > .5 && Math.random() < dt * 1.4) return shoot(p, bestHoop(p), rnd_(-.09, .09) * (p.t ? 1.4 : 1));
+          if ((foe && Math.random() < dt * 1.6) || p.hold > 5) { const q = forwardMate(p); if (q && (q.x - p.x) * dir > -20) return passTo(p, q); }
+          steer(p, goalX - dir * 95, CY + (p.i - 1) * 35 + Math.sin(gameT * 2 + p.i) * 18, p.sp * .92, dt); return;
+        }
+        const mates = P_.filter(q => q.t === p.t && q.role === "chaser"), k = mates.indexOf(p);
+        if (Q.holder && Q.holder.t === p.t) { const h = Q.holder; steer(p, h.x + dir * 55, CY + (k - 1) * 48, p.sp, dt); return; }
+        const chasers = mates.filter(q => q.stun <= 0 && !q.me).sort((a, b) => D(a, Q) - D(b, Q));
+        if (chasers.indexOf(p) < 2 || Math.abs(Q.x - p.x) < 40) {
+          steer(p, Q.x, Q.y, p.sp, dt);
+          if (Q.holder && Q.holder.t !== p.t && D(Q.holder, p) < 10 && p.cd <= 0) { p.cd = .6; if (Math.random() < (p.t ? .32 : .45)) { const h = Q.holder; grab(p); say_(h, "😮"); if (h.me) { note("앗, 퀘플을 빼앗겼어요!"); Sound.fx("bad"); } } }
+        } else steer(p, CX - dir * 40, CY + (k - 1) * 50, p.sp * .8, dt);
+        return;
+      }
+      if (p.role === "keeper") {
+        const hx = HOOPS[p.t][0][0] + dir * 20;
+        let ty = Math.max(CY - 44, Math.min(CY + 44, Q.y));
+        if (Q.fly && Q.fly.kind === "shot" && Q.fly.t !== p.t) ty = Q.fly.hoop[1] * .7 + Q.y * .3;
+        if (Q.holder === p) { p.hold += dt; if (p.hold > 1) { const q = forwardMate(p); if (q) passTo(p, q); } }
+        steer(p, hx, ty, p.sp, dt); return;
+      }
+      if (p.role === "seeker") {
+        if (!snSeen()) { steer(p, CX + Math.cos(gameT * .5 + p.t * 3) * 180, CY + Math.sin(gameT * .7 + p.t) * 90, p.sp * .6, dt); return; }
+        steer(p, SN.x + SN.vx * .3, SN.y + SN.vy * .3, p.sp * (p.t ? .72 : .78), dt);
+        p.hunt = (p.hunt || 0) + dt; // 스니치를 충분히 오래 쫓아야 잡을 수 있다 (너무 일찍 끝나지 않게)
+        if (D(SN, p) < 7 && p.cd <= 0 && p.hunt > p.need) { p.cd = .5; if (Math.random() < .3) { caught = p.t; score[p.t] += 150; Sound.fx(p.t ? "bad" : "level"); note(p.t ? "앗, 슬리데린 수색꾼이 스니치를 잡았어요!" : "우리 수색꾼이 스니치를 잡았어요! ✨"); endGame(); } }
+        return;
+      }
+      if (p.role === "beater") { // 우리 편 가까이 오는 블러저를 찾아서 친다
+        const mates = P_.filter(q => q.t === p.t && q.role !== "beater");
+        const b = BL.slice().sort((a, b_) => Math.min(...mates.map(m => D(a, m))) - Math.min(...mates.map(m => D(b_, m))))[p.i % 2] || BL[0];
+        steer(p, b.x - dir * 8, b.y + (p.i ? 6 : -6), p.sp, dt);
+        if (D(b, p) < 16 && b.cd <= 0 && Math.random() < dt * (p.t ? 2.2 : 3)) swingAt(p, b);
+      }
+    };
+    const endGame = () => { if (st !== "go") return; st = "end"; endT = gameT; };
+    const step = now => {
+      const dt = Math.max(0, Math.min(.05, now - last)); last = now;
+      if (st === "count") { if (now - t0 >= 3) { st = "go"; Sound.fx("level"); note("삐익~ 시합 시작! 퀘플이 날아올랐어요!"); Q.vy = -20; } else return; }
+      if (st === "go") gameT = now - t0 - 3;
+      if (st === "go" && gameT >= QUID_TIME) { endGame(); note("⏱ 삐이익~ 3분이 다 됐어요!"); }
+      if (st === "end") { if (!doneT) doneT = now; if (now - doneT > 2.6) finish(); return; }
+      // 스니치
+      if (!SN.on && gameT >= QUID_SNITCH_T) { SN.on = true; SN.x = CX + rnd_(-150, 150); SN.y = CY + rnd_(-70, 70); note("✨ 황금 스니치가 나타났어요! 수색꾼들이 쫓아가요!"); Sound.fx("flap"); }
+      if (SN.on) {
+        if (SN.hide > 0) { SN.hide -= dt; if (SN.hide <= 0) { SN.show = rnd_(5, 8); SN.x = CX + rnd_(-180, 180); SN.y = CY + rnd_(-80, 80); if (role.id === "seeker") note("✨ 스니치가 다시 반짝! 어서 쫓아가요!"); } }
+        else { SN.show -= dt; if (SN.show <= 0) { SN.hide = rnd_(5, 9); if (role.id === "seeker") note("스니치가 또 사라졌어요… 곧 다시 나타나요!"); } }
+        SN.turn -= dt; const near = P_.filter(p => p.role === "seeker").sort((a, b) => D(a, SN) - D(b, SN))[0];
+        if (SN.turn <= 0) { SN.turn = rnd_(.35, 1.1); let a = Math.random() * 7; if (near && D(near, SN) < 45 && Math.random() < .6) a = Math.atan2(SN.y - near.y, SN.x - near.x) + rnd_(-1, 1); const s = rnd_(85, 125); SN.vx = Math.cos(a) * s; SN.vy = Math.sin(a) * s; }
+        SN.x += SN.vx * dt; SN.y += SN.vy * dt; const nx = (SN.x - CX) / RX, ny = (SN.y - CY) / RY; if (nx * nx + ny * ny > .8) { SN.vx = (CX - SN.x) * .6; SN.vy = (CY - SN.y) * .6; }
+      }
+      // 선수
+      for (const p of P_) {
+        p.stun = Math.max(0, p.stun - dt); p.cd = Math.max(0, p.cd - dt); p.swing = Math.max(0, p.swing - dt);
+        if (p.stun > 0) { p.vx *= Math.exp(-3 * dt); p.vy *= Math.exp(-3 * dt); moveP(p, dt); continue; }
+        if (p.me) {
+          let sx = keys.r - keys.l, sy = keys.d - keys.u;
+          if (aim) { const dx = aim.x - p.x, dy = aim.y - p.y, d = Math.hypot(dx, dy); if (d > 3) { sx = dx / d * Math.min(1, d / 14); sy = dy / d * Math.min(1, d / 14); } else sx = sy = 0; }
+          const n = Math.hypot(sx, sy); if (n > 1) { sx /= n; sy /= n; }
+          const sp = p.sp * (Q.holder === p ? .92 : 1);
+          p.vx += (sx * sp - p.vx) * Math.min(1, dt * 6); p.vy += (sy * sp - p.vy) * Math.min(1, dt * 6);
+          if (role.id === "keeper") p.x = Math.min(p.x, 130);
+          if (role.id === "chaser" && !Q.holder && !Q.fly && D(Q, p) < 8) grab(p);
+          if (role.id === "keeper" && Q.fly && Q.fly.t === 1 && D(Q, p) < 10) { grab(p); saves++; note("🧤 막았어요! 멋진 선방!"); Sound.fx("good"); }
+        } else ai(p, dt);
+        moveP(p, dt);
+      }
+      // 퀘플
+      if (Q.holder) { const h = Q.holder; Q.x = h.x + (h.face === 3 ? 5 : -5); Q.y = h.y + 1; }
+      else {
+        Q.x += Q.vx * dt; Q.y += Q.vy * dt;
+        if (Q.fly) {
+          const f = Q.fly; f.life -= dt;
+          for (const p of P_) { // 날아가는 퀘플 가로채기·받기·막기
+            if (p.stun > 0 || Q.tag.has(p) || Q.fly !== f) continue; if (p.role !== "chaser" && p.role !== "keeper") continue; if (p.me && p.role !== "keeper" && f.to !== p) continue;
+            const d = D(p, Q);
+            if (f.kind === "pass" && p === f.to && d < 11) { grab(p); break; }
+            if (d < (p.role === "keeper" ? 10 : 7) && p.t !== f.t) { Q.tag.add(p); if (Math.random() < (p.role === "keeper" ? (p.t ? .62 : .8) : .3)) { grab(p); if (p.role === "keeper" && f.kind === "shot") say_(p, "🧤"); if (f.by.me) note(f.kind === "shot" ? "앗, 파수꾼이 막았어요!" : "앗, 패스를 가로챘어요!"); break; } }
+          }
+          if (Q.fly === f && f.kind === "shot") { // 골대 고리를 지나갔나?
+            const [hx, hy] = f.hoop, past = f.t === 0 ? Q.x >= hx : Q.x <= hx;
+            if (past) {
+              if (Math.abs(Q.y - hy) < 8) { score[f.t] += 10; if (f.by.me) goals++; Sound.fx(f.t ? "bad" : "level"); note(f.t ? "슬리데린이 골을 넣었어요! 10점" : f.by.me ? "🎉 골~인! 10점!" : "🎉 그리핀도르 골! 10점!"); say_(f.by, "🎉", 1.5); const k = keeperOf(1 - f.t); k.hold = 0; grab(k); k.x = HOOPS[k.t][0][0] + dirOf(k.t) * 20; k.y = CY; }
+              else { Q.fly = null; Q.vx *= .25; Q.vy *= .25; if (f.by.me) note("아깝다! 고리를 빗나갔어요."); }
+            }
+          }
+          if (Q.fly === f && f.life <= 0) { Q.fly = null; Q.vx *= .3; Q.vy *= .3; }
+        } else { // 떨어진 퀘플: 가까운 추격꾼·파수꾼이 줍는다
+          Q.vx *= Math.exp(-2 * dt); Q.vy *= Math.exp(-2 * dt);
+          const p = P_.filter(p => !p.me && p.stun <= 0 && (p.role === "chaser" || (p.role === "keeper" && Math.abs(p.x - HOOPS[p.t][0][0]) < 60)) && D(p, Q) < 8).sort((a, b) => D(a, Q) - D(b, Q))[0]; if (p) grab(p);
+        }
+        const nx = (Q.x - CX) / RX, ny = (Q.y - CY) / RY; if (nx * nx + ny * ny > 1) { const k = 1 / Math.sqrt(nx * nx + ny * ny); Q.x = CX + nx * k * RX; Q.y = CY + ny * k * RY; Q.vx *= -.4; Q.vy *= -.4; if (Q.fly) Q.fly = null; }
+      }
+      // 블러저
+      for (const b of BL) {
+        b.cd = Math.max(0, b.cd - dt); b.re -= dt;
+        if (b.hit > 0) { b.hit -= dt; b.vx *= Math.exp(-.6 * dt); b.vy *= Math.exp(-.6 * dt); }
+        else {
+          if (b.re <= 0 || !b.tgt || b.tgt.stun > 0) { const L = P_.filter(p => p.role !== "beater" && p.stun <= 0); b.tgt = Math.random() < .3 ? me.role !== "beater" ? me : pick(L) : pick(L); b.re = rnd_(2, 3.5); b.by = -1; }
+          const dx = b.tgt.x - b.x, dy = b.tgt.y - b.y, d = Math.hypot(dx, dy) || 1; b.vx += (dx / d * 52 - b.vx) * Math.min(1, dt * 1.5); b.vy += (dy / d * 52 - b.vy) * Math.min(1, dt * 1.5);
+        }
+        b.x += b.vx * dt; b.y += b.vy * dt; clampEll(b);
+        for (const p of P_) {
+          if (p.stun > 0 || p.role === "beater" || D(p, b) > 7 || p.t === b.by) continue;
+          stunP(p, p.me ? 1.2 : 1.6); if (b.by === 0 && b.hit > 0) hits += b.byMe ? 1 : 0;
+          if (p.me) { note("아야! 블러저에 맞았어요! 💫"); Sound.fx("boing"); } else if (b.hit > 0 && b.by === 0) { note(`🏏 ${QUID_TEAMS[1].name} 선수가 블러저에 맞았어요!`); }
+          b.vx *= -.5; b.vy *= -.5; b.hit = 0; b.re = 0; b.by = -1; b.byMe = false; break;
+        }
+      }
+      // 카메라·단추
+      camX = Math.max(0, Math.min(WW - VW, me.x - VW / 2)); camY = Math.max(0, Math.min(WH - VH, me.y - VH / 2));
+    };
+    // 그리기
+    const drawP = (p, now) => {
+      const x = Math.round(p.x - camX), y = Math.round(p.y - camY), bob = Math.round(Math.sin(now * 4 + p.x) * 1.2);
+      R(x - 6, y + 6, 12, 2, "#00000033");
+      const dir = p.face, fr = (Math.abs(p.vx) + Math.abs(p.vy) > 20 && Math.floor(now * 6) % 2) ? 1 : 0;
+      const s = dir === 3 ? 1 : -1; for (let i = -9; i <= 7; i++) R(x + i * s, y + 1 + bob - (i > 5 ? 1 : 0), 1, 2, "#7a4422"); for (let j = 0; j < 4; j++) R(x - 10 * s - j * s, y + bob + (j % 2), 1, 4, "#e0b050");
+      if (p.me) { R(x - 7, y + 5, 14, 1, "#ffd84a"); }
+      g.drawImage(charSprite(p.look, dir, 0), x - 8, y - 20 - HEADROOM + 4 + bob);
+      if (p.role === "beater") { const a = p.swing > 0 ? 1 : 0; R(x + (dir === 3 ? 5 : -8) , y - 12 + bob - a * 3, 3 + a * 2, 2, "#8a5a32"); }
+      if (p.stun > 0) g.drawImage(iconSprite("💫", 9), x - 4, y - 29 + bob);
+      else if (p.saidT > gameT) g.drawImage(iconSprite(p.said, 9), x + 3, y - 29 + bob);
+      if (p.me) { R(x - 2, y - 24 + bob, 5, 1, "#ffd84a"); R(x - 1, y - 23 + bob, 3, 1, "#ffd84a"); R(x, y - 22 + bob, 1, 1, "#ffd84a"); } // 내 머리 위 ▼
+    };
+    const paint = now => {
+      g.setTransform(2, 0, 0, 2, 0, 0);
+      R(0, 0, VW, VH, "#3d6a3a"); for (let y = -((camY * .9) % 12); y < VH; y += 12) R(0, y, VW, 1, "#35603a"); // 경기장 바깥 잔디와 관중석
+      const ox = -camX, oy = -camY;
+      for (let x = -20; x < WW + 20; x += 22) { const sx = x + ox, col = (x / 22) % 4 < 2 ? QUID_TEAMS[(x / 22 | 0) % 2].cloth : "#d8b040"; R(sx, oy - 6, 16, 14, col); R(sx, oy + WH - 8, 16, 14, col); R(sx + 7, oy + 8, 2, 6, "#5a3a22"); }
+      g.fillStyle = "#4f9a4a"; g.beginPath(); g.ellipse(CX + ox, CY + oy, RX + 8, RY + 8, 0, 0, 7); g.fill();
+      g.fillStyle = "#5aaa52"; for (let i = -6; i < 7; i += 2) { g.save(); g.beginPath(); g.ellipse(CX + ox, CY + oy, RX + 8, RY + 8, 0, 0, 7); g.clip(); g.fillRect(CX + ox + i * 40, 0, 40, VH); g.restore(); }
+      g.strokeStyle = "#ffffffaa"; g.lineWidth = 1; g.beginPath(); g.ellipse(CX + ox, CY + oy, RX, RY, 0, 0, 7); g.stroke();
+      g.beginPath(); g.arc(CX + ox, CY + oy, 18, 0, 7); g.stroke(); R(CX + ox, CY + oy - RY, 1, RY * 2, "#ffffff66");
+      for (const t of [0, 1]) { const x = HOOPS[t][0][0] + ox + (t ? -40 : 40); g.beginPath(); g.ellipse(x - (t ? -40 : 40) + (t ? -14 : 14), CY + oy, 30, 62, 0, t ? Math.PI / 2 : -Math.PI / 2, t ? Math.PI * 1.5 : Math.PI / 2); g.stroke(); }
+      const ents = [];
+      for (const t of [0, 1]) for (const [hx, hy] of HOOPS[t]) ents.push({ y: hy, f: () => { const x = hx + ox, y = hy + oy; R(x - 1, y - 2, 2, 12, "#c89a30"); R(x - 3, y + 9, 6, 2, "#00000033"); g.strokeStyle = "#ffd84a"; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y - 8, 3, 7, 0, 0, 7); g.stroke(); g.lineWidth = 1; } });
+      for (const p of P_) ents.push({ y: p.y, f: () => drawP(p, now) });
+      for (const b of BL) ents.push({ y: b.y, f: () => { const x = Math.round(b.x + ox), y = Math.round(b.y + oy); R(x - 2, y + 6, 5, 1, "#00000033"); R(x - 2, y - 3, 5, 5, "#1a1a22"); R(x - 1, y - 4, 3, 7, "#1a1a22"); R(x - 3, y - 2, 7, 3, "#1a1a22"); R(x - 1, y - 2, 1, 1, "#666"); } });
+      if (!Q.holder) ents.push({ y: Q.y, f: () => { const x = Math.round(Q.x + ox), y = Math.round(Q.y + oy); R(x - 2, y + 6, 5, 1, "#00000033"); R(x - 2, y - 3, 5, 5, "#d83a2a"); R(x - 1, y - 4, 3, 7, "#d83a2a"); R(x - 3, y - 2, 7, 3, "#d83a2a"); R(x - 1, y - 3, 1, 1, "#ff9a8a"); } });
+      ents.sort((a, b) => a.y - b.y).forEach(e => e.f());
+      if (Q.holder) { const x = Math.round(Q.x + ox), y = Math.round(Q.y + oy); R(x - 2, y - 2, 5, 5, "#d83a2a"); R(x - 1, y - 3, 3, 7, "#d83a2a"); R(x - 3, y - 1, 7, 3, "#d83a2a"); }
+      if (SN.on && SN.hide <= 0 && caught < 0) { const x = Math.round(SN.x + ox), y = Math.round(SN.y + oy), w = Math.floor(now * 14) % 2; R(x - 1, y - 1, 3, 3, "#ffd84a"); R(x, y - 1, 1, 1, "#fff6c0"); R(x - 3, y - 1 - w, 2, 1, "#ffffff"); R(x + 2, y - 1 - w, 2, 1, "#ffffff"); if (Math.floor(now * 3) % 2) R(x - 2, y - 2, 5, 5, "#ffd84a33"); }
+      if (aim) R(aim.x + ox - 2, aim.y + oy, 5, 1, "#ffd84a99");
+      // 작은 지도
+      const mx = VW - 66, my = VH - 36; R(mx - 2, my - 2, 64, 34, "#00000055"); g.fillStyle = "#4f9a4a"; g.beginPath(); g.ellipse(mx + 30, my + 15, 29, 14, 0, 0, 7); g.fill();
+      for (const p of P_) R(mx + 1 + p.x / WW * 58, my + p.y / WH * 30, p.me ? 3 : 2, p.me ? 3 : 2, p.me ? "#ffd84a" : QUID_TEAMS[p.t].cloth);
+      R(mx + 1 + Q.x / WW * 58, my + Q.y / WH * 30, 2, 2, "#ff6a5a"); if (SN.on && SN.hide <= 0 && caught < 0 && role.id === "seeker") R(mx + 1 + SN.x / WW * 58, my + SN.y / WH * 30, 2, 2, "#fff6a0");
+      R(mx - 2 + camX / WW * 64, my - 2 + camY / WH * 34, VW / WW * 64, 1, "#fff");
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.font = "bold 17px sans-serif"; g.textAlign = "center"; const tl = Math.max(0, QUID_TIME - Math.floor(gameT)), sc = `${QUID_TEAMS[0].icon} ${score[0]} : ${score[1]} ${QUID_TEAMS[1].icon}`;
+      g.fillStyle = "#00000066"; g.fillRect(VW - 110, 4, 220, 26); g.fillStyle = "#fff"; g.fillText(sc, VW - 30, 23); g.fillStyle = tl <= 30 ? "#ffb0a0" : "#ffd84a"; g.fillText(`⏱ ${Math.floor(tl / 60)}:${String(tl % 60).padStart(2, "0")}`, VW + 66, 23);
+      g.textAlign = "left"; g.font = "bold 14px sans-serif"; g.fillStyle = "#00000066"; g.fillRect(6, 6, 120, 22); g.fillStyle = "#fff"; g.fillText(`나: ${role.icon} ${role.name}`, 12, 22);
+      if (role.id === "seeker" && !SN.on && st === "go") { g.fillStyle = "#00000066"; g.fillRect(6, 32, 190, 20); g.fillStyle = "#fff6a0"; g.fillText(`✨ 스니치가 ${Math.max(0, Math.ceil(QUID_SNITCH_T - gameT))}초 뒤에 나타나요`, 12, 47); }
+      g.textAlign = "center";
+      if (st === "count") { const k = 3 - Math.floor(now - t0); g.font = "bold 56px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = k > 0 ? String(k) : "시작!"; g.strokeText(s, VW, VH + 20); g.fillText(s, VW, VH + 20); }
+      if (st === "end") { g.font = "bold 40px sans-serif"; g.fillStyle = "#fff"; g.strokeStyle = "#2a3a5a"; g.lineWidth = 6; const s = score[0] > score[1] ? "🦁 그리핀도르 승리!" : score[0] < score[1] ? "🐍 슬리데린 승리" : "무승부!"; g.strokeText(s, VW, VH + 14); g.fillText(s, VW, VH + 14); }
+      info.textContent = "";
+    };
+    // 단추
+    const actB = document.createElement("button"), stopB = document.createElement("button");
+    actB.className = "steer act"; stopB.textContent = "그만하기";
+    actB.addEventListener("pointerdown", e => { e.preventDefault(); action(); });
+    const askQuit = () => { if (st === "end") return; if (performance.now() - quitT > 3000) { quitT = performance.now(); note("한 번 더 누르면 시합을 그만둬요."); Sound.fx("bad"); return; } quit = true; finish(); };
+    stopB.onclick = askQuit;
+    row.replaceChildren(actB, stopB); setNav([stopB], 1, askQuit);
+    let lastLbl = "";
+    const loop = () => { if (!alive) return; const now = performance.now() / 1000 + off; step(now); paint(now); const l = actLabel(); if (l !== lastLbl) { lastLbl = l; actB.textContent = l; } requestAnimationFrame(loop); };
+    note("시합 준비! 곧 퀘플이 날아올라요.");
+    loop();
+    function finish() {
+      if (!alive) return; alive = false; nav = null; removeEventListener("keydown", onKey, true); removeEventListener("keyup", onKey, true); box.classList.add("hide"); box.classList.remove("race", "quid");
+      resolve(quit ? null : { score: score.slice(), caught, goals, saves, hits, me: role.id });
+    }
+  });
 }
 // ───────── 오목 (오목 할아버지 · 같이 놀기 친구) ─────────
 // 9×9 판에서 먼저 다섯 개를 한 줄로 놓으면 이겨요. 까만 돌이 먼저
