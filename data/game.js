@@ -102,13 +102,13 @@ const FOLK = [
     look: { hair: "#3a2a20", skin: "#f0c49a", cloth: "#d94a3e", pants: "#2f3a5a", hat: { sprite: "cap", color: "#c43a30" } } },
   { id: "jog", name: "조깅 할아버지", route: [[4, 27], [19, 27], [19, 29], [24, 29], [24, 27], [39, 27]], speed: 3.2,
     look: { hair: "#e8e4de", cloth: "#f07a3a", pants: "#e86a2a", style: "bald", mustache: "#f4f0ea", shoe: "#fff", hat: { sprite: "band", color: "#3fb0e0" } } },
-  { id: "painter", name: "화가 언니", x: 25, y: 13, face: 1, prop: { x: 24, y: 13, draw: "easel" },
+  { id: "painter", name: "화가 언니", x: 24, y: 24, face: 1, prop: { x: 23, y: 24, draw: "easel" },
     look: { hair: "#d86a4a", cloth: "#7fc8c0", pants: "#5a4a7a", long: true, hat: { sprite: "beret", color: "#3a3a6a" } } },
   { id: "bungeo", name: "붕어빵 할아버지", x: 18, y: 13, face: 3, prop: { x: 19, y: 13, draw: "cart" },
     look: { hair: "#bcb8b0", skin: "#eab88e", cloth: "#8a5a3a", pants: "#4a4038", apron: true, glasses: true, mustache: "#d8d4d0" } },
-  { id: "kid", name: "콩이", x: 20, y: 18,
+  { id: "kid", name: "콩이", x: 20, y: 29,
     look: { hair: "#1e1a1a", cloth: "#b48cf0", pants: "#3f7fe0", shoe: "#ff6f91", hat: { sprite: "bunny" } } },
-  { id: "dog", name: "바둑이", icon: "🐕", box: [18, 12, 25, 19], speed: 2.6 },
+  { id: "dog", name: "바둑이", icon: "🐕", box: [18, 23, 25, 30], speed: 2.6 },
   { id: "cat", name: "나비", icon: "🐈", box: [24, 24, 33, 27], speed: 1.4 },
   // 새싹 유치원 A반 친구들 (책상 뒤에 서 있어요)
   ...[["leo", "Leo", 3, 4, { hair: "#5a3726", cloth: "#3fa0e0", pants: "#2f3a5a", style: "spiky", shoe: "#e0483e" }],
@@ -293,7 +293,7 @@ function lookAt(x, y) {
     const q = PEOPLE.find(q => q.room === "town" && q.x === x && q.y === y); if (q) return person(q, x, y);
     if (town.kind[at(x, y)] === "w") return { x, y, name: "꽁꽁 언 연못", act: "들여다보기", say: ["꽁꽁 언 연못 아래에서 물고기들이 헤엄쳐요. 뻐끔뻐끔!", "얼음이 반짝반짝! 연못 위쪽에 빨간 썰매가 있어요.\n썰매에 말을 걸면 썰매 경주를 할 수 있어요!"] };
     if (x === NOTICE[0] && y === NOTICE[1]) return { notice: 1, x, y, name: "마을 게시판", act: "순위 보기" };
-    if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { x, y, name: "커다란 크리스마스 트리", act: "구경하기", say: ["우와, 마을에서 제일 큰 크리스마스 트리!\n꼭대기 별이 반짝반짝 빛나요. ⭐", "알록달록 전구가 깜빡깜빡!\n트리 아래 선물 상자에는 뭐가 들었을까?", "트리에 소원 카드가 주렁주렁 달려 있어요.\n'퀴즈 마을 친구들 모두 행복하게 해 주세요!'"] };
+    if (x >= 21 && x <= 22 && y >= 15 && y <= 16) return { xtree: 1, x, y, name: "커다란 크리스마스 트리", act: "카드 보기·달기" };
     if (x >= 21 && x <= 22 && y >= 26 && y <= 27) return { x, y, name: "소원 분수", act: "소원 빌기", say: "퀴즈를 많이 맞히게 해 주세요!\n…퐁당! 왠지 좋은 일이 생길 것 같아." };
     const pi = PLOTS.findIndex(([a, b]) => a === x && b === y); if (pi >= 0) return plotTarget(pi, x, y);
     const dc = town.decos.find(d => d.x === x && d.y === y);
@@ -461,6 +461,8 @@ function bigTree(x, y) { // 위 광장의 커다란 크리스마스 트리 (2×2
   for (const [a, b, k] of bulbs) { const on = (k + f) % 3 !== 0; R(a, b, 2, 2, on ? C[k] : "#1f5a35"); if (on) R(a, b, 1, 1, "#fff"); }
   R(12, -27, 16, 1, "#e0483e"); R(7, -9, 26, 1, "#ffd84a"); R(3, 7, 34, 1, "#e0483e"); R(-2, 22, 44, 1, "#ffd84a"); // 리본 줄
   const s = f % 2; R(17, -53, 6, 8, "#ffd84a"); R(14, -50, 12, 3, "#ffd84a"); R(19, -56, 2, 3, s ? "#fff8c0" : "#ffd84a"); R(12, -49, 2, 1, "#ffd84a"); R(26, -49, 2, 1, "#ffd84a"); R(18, -51, 2, 2, s ? "#fff" : "#ffe88a"); // 꼭대기 별
+  const cards = Net.room ? Net.cards : [], CC = ["#e0483e", "#3fae5a", "#5ab4ff", "#f0b830"]; // 같은 방 사람들이 단 카드
+  [[9, -20], [27, -14], [5, -2], [33, 2], [14, 12], [26, 14], [2, 17], [36, 18]].slice(0, Math.min(8, cards.length)).forEach(([a, b], i) => { const c = cards[cards.length - 1 - i], sw = Math.round(Math.sin(tNow * 2 + i) * .6); R(a + 2 + sw, b - 2, 1, 2, "#8a6a4a"); R(a + sw, b, 5, 4, "#fff8ec"); R(a + sw, b, 5, 1, CC[c.d] || CC[0]); R(a + 2 + sw, b + 2, 1, 1, CC[c.d] || CC[0]); });
   for (const [a, w, h, c, r] of [[-2, 11, 8, "#e0483e", "#ffd84a"], [30, 12, 9, "#3a8ee0", "#fff"], [9, 8, 6, "#b48cf0", "#fff"], [24, 7, 6, "#3fae5a", "#e0483e"]]) { R(a, 39 - h, w, h, c); R(a + Math.floor(w / 2), 39 - h, 1, h, r); R(a, 39 - h + 1, w, 1, r); } // 선물 상자
 }
 function fountain(x, y) { // 겨울이라 꽁꽁 언 분수
@@ -778,7 +780,7 @@ const LETTERS = [
   { from: "Jack Teacher", text: () => `Dear ${ME.name},\nYou are doing a great job! See you at school. - Jack` },
   { from: "촌장님", text: () => `${ME.call}, 늘 마을을 밝게 해 줘서 고맙구나.\n허허, 다음 마을 잔치에도 꼭 오렴!` },
   { from: "별박사", text: () => "오늘 밤 하늘에서 별똥별이 떨어질지도 몰라!\n소원을 미리 생각해 두렴." },
-  { from: "콩이", text: () => `${ME.call}! 숨바꼭질 하자!\n나는 커다란 트리 옆에서 기다릴게. 🐰` },
+  { from: "콩이", text: () => `${ME.call}! 숨바꼭질 하자!\n나는 분수 옆에서 기다릴게. 🐰` },
   { from: "바둑이", text: () => "멍멍! 멍멍멍! 왈!\n(같이 산책하자는 뜻인 것 같다.)" },
 ];
 async function folk(f) {
@@ -795,7 +797,7 @@ async function folk(f) {
     } else if (f.id === "jog") {
       await say(F, pick([`하나 둘! 하나 둘! 할아버지는 매일 마을을 열 바퀴씩 돈단다!`, "헥헥… 아니 안 힘들어! 숨 고르는 중이야. 헥헥.", `우리 ${ME.nick}도 같이 뛸래? 운동하면 머리도 쑥쑥 똑똑해진단다!`, "어이쿠, 신발 끈이 풀렸네. 허허허.", "할아버지가 젊었을 땐 마을에서 제일 빨랐지!\n…지금도 빠르다고!", "물을 꿀꺽꿀꺽 마시면 힘이 펄펄 난단다!"]));
     } else if (f.id === "painter") {
-      if (await ask(F, `${ME.call}, 안녕! 지금 크리스마스 트리를 그리고 있어.\n그림 그리다 궁금한 게 생겼는데, 색깔 놀이 할래?`, ["좋아요!", "다음에 할래요"]) !== 0) return await say(F, "그래! 언제든 구경 와~ 🎨");
+      if (await ask(F, `${ME.call}, 안녕! 지금 분수를 그리고 있어.\n그림 그리다 궁금한 게 생겼는데, 색깔 놀이 할래?`, ["좋아요!", "다음에 할래요"]) !== 0) return await say(F, "그래! 언제든 구경 와~ 🎨");
       const MIX = [["빨강", "노랑", "주황"], ["파랑", "노랑", "초록"], ["빨강", "파랑", "보라"], ["빨강", "하양", "분홍"], ["검정", "하양", "회색"], ["파랑", "하양", "하늘색"]];
       const [a, b, c] = pick(MIX), opts = shuffle([c, ...shuffle(MIX.map(m => m[2]).filter(x => x !== c)).slice(0, 2)]);
       const i = await ask(F, `🎨 ${a} + ${b} = ?\n두 물감을 섞으면 무슨 색이 될까?`, opts, null);
@@ -828,10 +830,10 @@ async function folk(f) {
     else if (FAMILY_TALK[f.id]) await FAMILY_TALK[f.id](f);
   } finally { if (!f.route && !f.box && !f.hiding) f.dir = f.face; }
 }
-// 콩이가 숨을 곳: 분수 근처 나무 바로 뒤(위쪽) 칸
+// 콩이가 숨을 곳: 아래 광장 분수 근처 나무 바로 뒤(위쪽) 칸
 function hideSpot() {
   const ok = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2 && !town.solid[at(x, y)] && reach[at(x, y)];
-  const c = town.trees.map(([x, y]) => [x, y - 1]).filter(([x, y]) => ok(x, y) && Math.hypot(x - 21, y - 17) < 11 && Math.hypot(x - P.x, y - P.y) > 4 && [[x - 1, y], [x + 1, y], [x, y - 1]].some(([a, b]) => ok(a, b)));
+  const c = town.trees.map(([x, y]) => [x, y - 1]).filter(([x, y]) => ok(x, y) && Math.hypot(x - 21, y - 28) < 11 && Math.hypot(x - P.x, y - P.y) > 4 && [[x - 1, y], [x + 1, y], [x, y - 1]].some(([a, b]) => ok(a, b)));
   return c.length ? pick(c) : null;
 }
 function kidBack(f) {
@@ -1332,6 +1334,101 @@ const unreadOthers = () => unreadLetters().filter(l => !toMe(l));
 function cleanLetter(t) {
   return String(t || "").replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, LETTER_MAX).replace(BAD_WORDS, m => "♡".repeat(m.replace(/\s/g, "").length));
 }
+// ───────── 광장 트리 쪽지 (크리스마스 카드) ─────────
+// 같이 놀기 방에 들어온 사람끼리 트리에 카드를 달고, 서로 읽어요. 카드는 그 방 코드에만 저장돼요
+const CARD_MAX = 60, CARD_KEEP = 40;
+const CARD_LOOKS = [ // [이름, 그림, 종류]
+  ["빨간 산타 카드", "🎅", "red"], ["초록 트리 카드", "🎄", "green"], ["파란 눈꽃 카드", "❄️", "blue"], ["금빛 별 카드", "⭐", "gold"]];
+const CARD_QUICK = ["메리 크리스마스! 🎄", "새해 복 많이 받으세요!", "사랑해요! ❤️", "올해도 고마워요!", "소원: ", "같이 또 놀자!"];
+function cardEl(l) { // 카드 한 장 (읽기·미리보기 같이 쓴다)
+  const [, pic, k] = CARD_LOOKS[l.d] || CARD_LOOKS[0], d = l.t ? new Date(l.t) : null;
+  const e = document.createElement("div"); e.className = "xcard " + k;
+  e.innerHTML = `<div class="corner a"></div><div class="corner b"></div><div class="ttl">Merry Christmas</div><div class="pic"></div><div class="msg"></div><div class="who"></div>`;
+  e.querySelector(".corner.a").textContent = e.querySelector(".corner.b").textContent = k === "blue" ? "❄️" : k === "gold" ? "✨" : "🎀";
+  e.querySelector(".pic").textContent = pic; e.querySelector(".msg").textContent = l.c || "";
+  e.querySelector(".who").textContent = `— ${l.n || "누군가"}${d ? ` · ${d.getMonth() + 1}월 ${d.getDate()}일` : ""}`;
+  return e;
+}
+async function treeCards() {
+  const T0 = "🎄 크리스마스 트리";
+  if (!Net.room) return say(T0, pick(["우와, 마을에서 제일 큰 크리스마스 트리!\n꼭대기 별이 반짝반짝 빛나요. ⭐", "알록달록 전구가 깜빡깜빡!\n트리 아래 선물 상자에는 뭐가 들었을까?"]), "같이 놀기에서 방 코드로 들어가면\n트리에 크리스마스 카드를 달 수 있어요!\n같은 방 사람들은 모두 카드를 읽을 수 있어요.");
+  if (!await netReady()) return say(T0, NET_HELP());
+  for (;;) {
+    const L = Net.cards;
+    const r = await ask(T0, L.length ? `트리에 크리스마스 카드가 ${L.length}장 달려 있어요! 🎁` : "트리에 아직 카드가 없어요.\n첫 크리스마스 카드를 달아 볼까요?", ["📖 카드 읽기", "✏️ 카드 달기", "닫기"]);
+    if (r === 0) { if (L.length) await readCards(); else await say(T0, "아직 달린 카드가 없어요.\n같은 방 친구가 카드를 달면 여기서 읽을 수 있어요!"); }
+    else if (r === 1) await writeCard();
+    else return;
+  }
+}
+function readCards() {
+  return new Promise(res => {
+    const p = $("#panel"); let i = 0;
+    const show = () => {
+      const L = Net.cards.slice().reverse(); if (!L.length) return close();
+      i = Math.max(0, Math.min(i, L.length - 1)); const l = L[i];
+      p.classList.remove("hide");
+      p.innerHTML = `<h2><div>🎄 트리 카드</div><span></span></h2><div class="cardwrap"></div><div class="grid quick"></div>`;
+      p.querySelector("h2 span").textContent = `${L.length}장 중 ${i + 1}번째`;
+      p.querySelector(".cardwrap").append(cardEl(l));
+      const g = p.querySelector(".quick"), btns = [], card = (t, fn) => { const b = document.createElement("button"); b.className = "card"; b.textContent = t; b.onclick = fn; g.append(b); btns.push(b); return b; };
+      card("◀ 새 카드", () => { Sound.fx("move"); i--; show(); }).disabled = i === 0;
+      card("옛 카드 ▶", () => { Sound.fx("move"); i++; show(); }).disabled = i >= L.length - 1;
+      card("🔊 읽어 줘", () => Sound.speak(`${l.n}의 카드. ${l.c}`));
+      card("🗑️ 떼기", async () => {
+        nav = null; p.classList.add("hide");
+        if (await ask("🗑️ 카드 떼기", "이 카드를 트리에서 뗄까요?\n같은 방 사람들 모두에게서 사라져요.", ["뗄래요", "그냥 둘래요"], 1) === 0) { if (await Net.delCard(l.id)) { Sound.fx("toss"); toast("카드를 뗐어요"); } else toast("인터넷 연결을 확인해 주세요"); }
+        show();
+      });
+      card("닫기", close);
+      const cols = portrait() ? 3 : 5; g.style.gridTemplateColumns = `repeat(${cols},1fr)`;
+      setNav(btns, cols, close, btns.findIndex(b => !b.disabled));
+    };
+    const close = () => { nav = null; p.classList.add("hide"); Sound.fx("back"); res(); };
+    show();
+  });
+}
+function writeCard() {
+  return new Promise(res => {
+    const p = $("#panel"); p.classList.remove("hide"); let d = 0;
+    p.innerHTML = `<h2><div>✏️ 크리스마스 카드 쓰기</div><span></span></h2><div class="cardrow"><div class="cardwrap"></div><div class="side"><textarea></textarea><div class="grid quick looks"></div><div class="grid quick words"></div></div></div><div class="grid quick acts"></div><div class="foot"></div>`;
+    p.querySelector("h2 span").textContent = `방 ${Net.room}`;
+    p.querySelector(".foot").textContent = `트리에 달면 같은 방 사람들이 모두 읽을 수 있어요. (${CARD_MAX}자까지)`;
+    const t = p.querySelector("textarea"), wrap = p.querySelector(".cardwrap"), btns = [];
+    Object.assign(t, { maxLength: CARD_MAX, placeholder: "카드에 쓸 말", spellcheck: false, rows: 2 });
+    const preview = () => wrap.replaceChildren(cardEl({ n: ME.name, c: t.value || "…", d, t: Net.now() }));
+    t.addEventListener("input", preview); t.addEventListener("keydown", e => e.stopPropagation());
+    const card = (box, txt, fn, cls) => { const b = document.createElement("button"); b.className = "card " + (cls || ""); b.textContent = txt; b.onclick = fn; p.querySelector(box).append(b); btns.push(b); return b; };
+    CARD_LOOKS.forEach(([nm, pic], k) => card(".looks", pic, () => { d = k; Sound.fx("ok"); preview(); }, "emo").title = nm);
+    CARD_QUICK.forEach(w => card(".words", w, () => { t.value = (t.value ? t.value.replace(/\s*$/, " ") + w : w).slice(0, CARD_MAX); Sound.fx("ok"); preview(); if (w === "소원: ") t.focus(); }));
+    const done = v => { nav = null; t.blur(); p.classList.add("hide"); res(v); };
+    let sending = false;
+    const send = card(".acts", "🎄 트리에 달기", async () => {
+      const c = cleanLetter(t.value).slice(0, CARD_MAX); if (!c || c === "소원:") { Sound.fx("bad"); toast("카드에 쓸 말을 써 주세요"); t.focus(); return; }
+      if (sending) return; sending = true; send.textContent = "다는 중…";
+      const ok = await Net.sendCard({ n: ME.name.slice(0, 12), c, d });
+      sending = false; send.textContent = "🎄 트리에 달기";
+      if (!ok) { Sound.fx("bad"); p.querySelector(".foot").textContent = Net.status !== "on" ? "카드를 달지 못했어요. " + NET_HELP().replace(/\n/g, " ") : "카드를 달지 못했어요. 조금 있다가 다시 해 봐요."; return; }
+      Sound.fx("mail"); toast("🎄 트리에 크리스마스 카드를 달았어요!");
+      const L = Net.cards; for (const old of L.slice(0, Math.max(0, L.length - CARD_KEEP))) Net.delCard(old.id); // 너무 많으면 오래된 것부터 뗀다
+      done(true);
+    });
+    card(".acts", "그만두기", () => { Sound.fx("back"); done(false); });
+    p.querySelector(".looks").style.gridTemplateColumns = "repeat(4,1fr)";
+    p.querySelector(".words").style.gridTemplateColumns = "repeat(3,1fr)";
+    p.querySelector(".acts").style.gridTemplateColumns = "repeat(2,1fr)";
+    preview(); setNav(btns, 4, () => done(false), btns.indexOf(send)); t.focus();
+  });
+}
+// 같은 방에서 새 카드가 달리면 알려 준다
+let cardRoom = "", cardN = -1;
+setInterval(() => {
+  if (!Net.room || Net.status !== "on" || P.map === "title") { if (!Net.room) cardRoom = ""; return; }
+  const L = Net.cards, n = L.length;
+  if (cardRoom !== Net.room) { cardRoom = Net.room; cardN = n; return; }
+  if (n > cardN && L[n - 1].p !== myPid) toast(`🎄 ${josa(L[n - 1].n || "누군가", "이/가")} 광장 트리에 크리스마스 카드를 달았어요!`);
+  cardN = n;
+}, 1500);
 async function letterBox() {
   if (!Net.room) return say("💌 편지함", "같이 놀기에서 방 코드로 들어가면\n가족과 친구가 여기에 편지를 남길 수 있어요!", "메뉴 → 👫 같이 놀기에서 방 코드를 넣어 보세요.\n같은 방 코드로 들어온 사람은 모두 편지를 읽을 수 있어요.");
   if (!await netReady()) return say("💌 편지함", NET_HELP());
@@ -1548,6 +1645,7 @@ function interact() {
   });
   else if (t.race) run(sledRace);
   else if (t.notice) run(noticeBoard);
+  else if (t.xtree) run(treeCards);
   else if (t.letter) run(letterBox);
   else if (t.closet) run(closet);
   else if (t.bath) run(bath);

@@ -8,12 +8,13 @@
 //              /rooms/{방 코드}/tag = { it 술래 id, s 시작 시각, d 몇 초, at 술래가 바뀐 시각 }  (같이 술래잡기)
 //              /rooms/{방 코드}/stats/{기기 id} = { n 이름, lv 레벨, qc 퀴즈 맞힌 수, cn 가진 돈, ow 오목 이긴 판, sw 썰매 1등, tw 술래잡기 1등, t 시각 }  (마을 게시판 순위)
 //              /rooms/{방 코드}/match = { k 놀이(omok·sled), h 연 사람, hn 이름, g 상대, gn 이름, s 0 모이는 중·1 하는 중·2 끝, t 연 시각, st 출발 시각, seed, mv 오목 수, w 이긴 사람, j {id: 이름} 참가자, r {id: {x, y, f 도착 시각, q 그만둠}} }  (같이 오목·썰매)
+//              /rooms/{방 코드}/cards/{쪽지 id} = { n 쓴 사람, c 내용, d 카드 모양 0~3, p 기기 id, t 시각 }  (광장 트리 쪽지)
 //              /rooms/{방 코드}/letters/{편지 id} = { n 보낸 사람, c 내용, s 스티커, p 보낸 기기 id, t 시각 }  (하늘이 방 편지함)
 // ───────────────────────────────────────────────
 const ONLINE_URL = "https://quizvillage-cde7e-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const Net = (() => {
-  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {}, match = null;
+  let base = "", room = "", pid = "", es = null, timer = null, getState = null, last = "", lastT = 0, status = "off", sending = false, offset = 0, tag = null, letters = {}, stats = {}, match = null, cards = {};
   const pending = new Set(); // 아직 끝나지 않은 보내기 (방에서 나간 뒤에 도착하면 다시 지운다)
   const track = pr => { pending.add(pr); pr.finally(() => pending.delete(pr)).catch(() => { }); return pr; };
   const players = {}; // id → { d: 받은 데이터, seen: 마지막으로 소식이 온 시각 }
@@ -22,7 +23,7 @@ const Net = (() => {
     const all = path.split("/").filter(Boolean);
     if (!all.length) { // 방 전체: 처음 들어왔을 때
       if (merge) { for (const k in data || {}) apply("/" + k, data[k], true); return; }
-      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; stats = { ...(data && data.stats || {}) }; match = data && data.match || null; return applyPlayers([], data && data.players, false, true);
+      tag = data && data.tag || null; letters = { ...(data && data.letters || {}) }; stats = { ...(data && data.stats || {}) }; match = data && data.match || null; cards = { ...(data && data.cards || {}) }; return applyPlayers([], data && data.players, false, true);
     }
     if (all[0] === "tag") { // 술래잡기 판
       if (all.length === 1) tag = data ? (merge && tag ? { ...tag, ...data } : data) : null;
@@ -36,9 +37,10 @@ const Net = (() => {
       else { const o = stats[all[1]] || (stats[all[1]] = {}); o[all[2]] = data; }
       return;
     }
-    if (all[0] === "letters") { // 편지함
-      if (all.length === 1) { if (!merge) letters = {}; for (const [k, v] of Object.entries(data || {})) if (v) letters[k] = v; else delete letters[k]; }
-      else if (all.length === 2) { if (data) letters[all[1]] = merge && letters[all[1]] ? { ...letters[all[1]], ...data } : data; else delete letters[all[1]]; }
+    if (all[0] === "letters" || all[0] === "cards") { // 편지함, 트리 쪽지
+      const box = all[0] === "letters" ? letters : cards;
+      if (all.length === 1) { if (!merge) for (const k in box) delete box[k]; for (const [k, v] of Object.entries(data || {})) if (v) box[k] = v; else delete box[k]; }
+      else if (all.length === 2) { if (data) box[all[1]] = merge && box[all[1]] ? { ...box[all[1]], ...data } : data; else delete box[all[1]]; }
       return;
     }
     if (all[0] === "players") applyPlayers(all.slice(1), data, merge, false);
@@ -82,7 +84,7 @@ const Net = (() => {
       const urls = [url("players/" + pid), url("stats/" + pid), ...(match && match.h === pid ? [url("match")] : [])], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
       del(); if (pending.size) Promise.allSettled([...pending]).then(del); // 나가는 순간 보내던 것이 늦게 도착해도 지운다
     }
-    room = ""; status = "off"; tag = null; letters = {}; stats = {}; match = null; for (const k in players) delete players[k];
+    room = ""; status = "off"; tag = null; letters = {}; stats = {}; match = null; cards = {}; for (const k in players) delete players[k];
   }
   function start(b, r, id, fn) {
     stop(); base = b.replace(/\/+$/, ""); room = r; pid = id; getState = fn; status = "connecting"; last = "";
@@ -128,6 +130,13 @@ const Net = (() => {
       try { const r = await fetch(url("letters"), { method: "POST", body: JSON.stringify({ ...v, p: pid, t: { ".sv": "timestamp" } }) }); if (r.ok) { const k = (await r.json()).name; if (k) letters[k] = { ...v, p: pid, t: Date.now() + offset }; } return r.ok; } catch (e) { return false; }
     },
     async delLetter(id) { if (!room) return false; try { const r = await fetch(url("letters/" + id), { method: "DELETE" }); if (r.ok) delete letters[id]; return r.ok; } catch (e) { return false; } },
+    // 트리 쪽지 (크리스마스 카드): 오래된 것부터
+    get cards() { return Object.entries(cards).filter(([, v]) => v && typeof v.c === "string").map(([id, v]) => ({ id, ...v })).sort((a, b) => (a.t || 0) - (b.t || 0)); },
+    async sendCard(v) {
+      if (!room) return false;
+      try { const r = await track(fetch(url("cards"), { method: "POST", body: JSON.stringify({ ...v, p: pid, t: { ".sv": "timestamp" } }) })); if (r.ok) { const k = (await r.json()).name; if (k) cards[k] = { ...v, p: pid, t: Date.now() + offset }; } return r.ok; } catch (e) { return false; }
+    },
+    async delCard(id) { if (!room) return false; try { const r = await fetch(url("cards/" + id), { method: "DELETE" }); if (r.ok) delete cards[id]; return r.ok; } catch (e) { return false; } },
     // 7초 넘게 소식이 없는 사람은 나간 것으로 본다
     list() { const now = Date.now(); return Object.entries(players).filter(([, p]) => now - p.seen < 7000 && p.d && typeof p.d.x === "number").map(([id, p]) => ({ id, ...p.d, _seen: p.seen })); },
   };

@@ -93,6 +93,16 @@
   #panel .letter .stk { position:absolute; left:.7rem; top:.5rem; font-size:2rem; line-height:1; } #panel .letter .body { font-size:1.15rem; line-height:1.55; white-space:pre-wrap; word-break:keep-all; overflow-wrap:anywhere; max-height:30vh; overflow-y:auto; }
   #panel .letter .from { text-align:right; margin-top:.3rem; font-size:.95rem; color:#8a5c48; }
   #panel .letter textarea { width:100%; resize:none; border:0; background:transparent; font:inherit; font-size:max(16px,1.1rem); line-height:1.55; color:#4a3428; outline:none; }
+  #panel .cardwrap { display:flex; justify-content:center; margin-bottom:.5rem; } #panel .cardrow { display:flex; gap:.7rem; align-items:flex-start; } #panel .cardrow .side { flex:1; min-width:0; }
+  #panel .cardrow .cardwrap .xcard { width:min(15rem,38vw); min-height:9rem; } #panel .cardrow textarea { width:100%; resize:none; font:inherit; font-size:max(16px,1rem); padding:.35rem .5rem; border-radius:.3rem; border:.15rem solid #c9b08a; background:#fff8ec; color:#4a3428; margin-bottom:.35rem; }
+  .xcard { position:relative; width:min(24rem,80vw); min-height:11rem; padding:.7rem 1rem 1.6rem; border-radius:.5rem; text-align:center; color:#4a2a20; box-shadow:0 .3rem 0 #0004; border:.35rem solid; background-image:radial-gradient(#fff6 1px, transparent 1.5px); background-size:12px 12px; }
+  .xcard.red { background-color:#fff1e8; border-color:#d8303a; outline:.2rem dashed #3f9a55; outline-offset:-.75rem; }
+  .xcard.green { background-color:#eefaf0; border-color:#2f7a45; outline:.2rem dashed #d8303a; outline-offset:-.75rem; }
+  .xcard.blue { background-color:#eef6ff; border-color:#3a6ec0; outline:.2rem dotted #9ccff4; outline-offset:-.75rem; }
+  .xcard.gold { background-color:#fffbe8; border-color:#d4a020; outline:.2rem double #e8c860; outline-offset:-.75rem; }
+  .xcard .ttl { font-family:Georgia,serif; font-style:italic; font-weight:bold; font-size:1.15rem; color:#c0303a; letter-spacing:.03em; } .xcard.blue .ttl { color:#2f5aa8; } .xcard.green .ttl { color:#2f7a45; } .xcard.gold .ttl { color:#b07a10; }
+  .xcard .pic { font-size:2.2rem; line-height:1.2; } .xcard .msg { font-size:1.1rem; line-height:1.45; white-space:pre-wrap; word-break:keep-all; overflow-wrap:anywhere; margin:.2rem 0 .3rem; }
+  .xcard .who { text-align:right; font-size:.9rem; color:#7a5a48; } .xcard .corner { position:absolute; font-size:1.1rem; } .xcard .corner.a { left:.5rem; top:.35rem; } .xcard .corner.b { right:.5rem; bottom:.35rem; }
   #panel .tobox { display:flex; align-items:center; gap:.5rem; margin-bottom:.35rem; } #panel .tobox span { white-space:nowrap; font-weight:bold; }
   #panel .tobox input { flex:1; min-width:0; font:inherit; font-size:max(16px,1rem); padding:.3rem .5rem; border-radius:.3rem; border:.15rem solid #c9b08a; background:#fff8ec; color:#4a3428; }
   #panel .lobby { grid-template-columns:repeat(auto-fill,minmax(9rem,1fr)); margin-bottom:.5rem; } #panel .lobby .card { cursor:default; }
