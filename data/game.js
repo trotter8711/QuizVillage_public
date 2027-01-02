@@ -280,7 +280,7 @@ const openMenu = () => run(menu);
 function act(fn) { if (!busy && P.map !== "title") fn(); }
 const inRoom = () => !!ROOMS[P.map];
 const map = () => ROOMS[P.map] || town;
-function myLook(wear = S.outfit) { const h = S.hat && itemOf(S.hat), o = wear && OUTFITS.find(o => o.id === wear); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, trim: o.trim, tee: o.tee, apron: o.apron, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}) }; }
+function myLook(wear = S.outfit) { const h = S.hat && itemOf(S.hat), o = wear && OUTFITS.find(o => o.id === wear); return { ...LOOKS[S.look], ...(o ? { cloth: o.cloth, pants: o.pants, trim: o.trim, tee: o.tee, apron: o.apron, ...(o.hat && !(h && h.sprite) ? { hat: o.hat } : {}) } : {}), ...(S.shoes ? { shoe: "#ffd84a" } : {}), ...(h && h.sprite ? { hat: { sprite: h.sprite, color: h.color || "#e0483e" } } : {}), ...(S.hand === "wand" && S.magic.includes("wand") ? { wand: 1 } : {}) }; } // 지팡이를 들면 손에 보인다
 function blocked(x, y) { const m = map(); if (flying && P.map === "town") return x < 1 || y < 1 || x >= m.w - 1 || y >= m.h - 2; return x < 0 || y < 0 || x >= m.w || y >= m.h || !!m.solid[y * m.w + x] || (P.map === "home" && !!S.placed[x + "," + y]); }
 function warp(m, x, y, dir) { if (m !== "town") flying = false; Object.assign(P, { map: m, x, y, px: x, py: y, dir, moving: false }); Object.assign(pet, { px: x, py: y }); resize(); measureHud(); }
 
@@ -1615,12 +1615,10 @@ function setGear(g, v) {
   g.set(v); save(); if (Net.room) Net.push(true);
   if (g.id === "magic" && flying && !myBroom()) toggleBroom(); // 빗자루를 빼면 내린다 (내릴 수 없는 곳이면 그대로)
 }
-function drawWand(g, x, y) { const R = (a, b, w, h, c) => { g.fillStyle = c; g.fillRect(a, b, w, h); }; R(x, y, 1, 7, "#6a4022"); R(x - 1, y + 5, 3, 2, "#4a2a16"); R(x, y - 1, 1, 1, "#fff6b0"); }
 function gearDoll() { // 가운데 내 모습: 장비를 낀 그대로
   const [c, g] = mk(40, 40), b = myBroom(), pt = S.pet && itemOf(S.pet);
   if (b && GEAR[3].cur()) { for (let i = 0; i < 26; i++) { g.fillStyle = b.color || "#8a5a32"; g.fillRect(6 + i, 34 - Math.round(i * .5), 1, 2); } for (let j = 0; j < 6; j++) { g.fillStyle = j % 2 ? "#e0b050" : "#c8903a"; g.fillRect(1 + j, 34 + (j % 3) - 1, 1, 4); } }
   g.drawImage(charSprite(myLook(), 0, 0), 12, 11 - HEADROOM + 2);
-  if (GEAR[1].cur()) drawWand(g, 26, 19);
   if (pt) g.drawImage(iconSprite(pt.icon, 11), 28, 28);
   c.className = "doll"; return c;
 }

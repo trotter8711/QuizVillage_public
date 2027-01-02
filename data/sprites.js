@@ -88,6 +88,10 @@ function charSprite(look, dir, fr) {
     if (look.glasses && !back) { for (const x of [3, 9]) { px(x, 7, 4, 1, o); px(x, 10, 4, 1, o); px(x, 8, 1, 2, o); px(x + 3, 8, 1, 2, o); } px(7, 8, 2, 1, o); }
     if (look.ribbon) { px(10, 1, 2, 3, "#ff6f91"); px(13, 1, 2, 3, "#ff6f91"); px(12, 2, 1, 1, "#d94a6e"); }
   }
+  if (look.wand) { // 손에 든 마법 지팡이: 손잡이는 짙게, 끝은 반짝
+    const W = side ? [[6, 15, "#3a2210"], [5, 15, "#3a2210"], [4, 14, "#6a4022"], [3, 14, "#6a4022"], [2, 13, "#6a4022"], [1, 13, "#6a4022"], [0, 12, "#fff6b0"]] : back ? [[2, 15, "#3a2210"], [1, 14, "#6a4022"], [1, 13, "#6a4022"], [0, 12, "#6a4022"]] : [[13, 16, "#3a2210"], [13, 15, "#3a2210"], [14, 14, "#6a4022"], [14, 13, "#6a4022"], [15, 12, "#6a4022"], [15, 11, "#fff6b0"]];
+    for (const [x, y, col] of W) px(x, y, 1, 1, col);
+  }
   if (look.hat && HATS[look.hat.sprite]) { const h = HATS[look.hat.sprite]; paint(g, h.rows.map(mirror), { o, ...h.pal(look.hat) }, 0, Y + h.y); }
   return charCache[key] = c;
 }
