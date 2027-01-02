@@ -2710,12 +2710,18 @@ const quizRight = () => Object.values(S.stat || {}).reduce((s, v) => s + (v.ok |
 const gameWins = () => { const r = S.rec || {}, n = (k, f) => r[k] ? f(r[k]) || 0 : 0; return { ow: n("omok", v => v.w) + n("omokF", v => v.w), sw: n("sled", v => v.r[0]) + n("sledF", v => v.r[0]), tw: n("tag", v => v.best) }; };
 const myStats = () => ({ n: ME.name.slice(0, 12), lv: S.lv, qc: quizRight(), cn: S.coin, ...gameWins() });
 async function noticeBoard() {
-  const rows = [{ ...myStats(), me: 1 }];
+  const rows = [{ ...myStats(), me: 1, on: 1 }];
   let note = "";
-  if (Net.room && Net.status === "on") {
-    const st = Net.stats, live = Net.list(); let none = 0;
-    for (const q of live) { const v = st[q.id]; if (v && typeof v.lv === "number") rows.push({ n: v.n || q.n, lv: v.lv, qc: v.qc || 0, cn: v.cn || 0, ow: v.ow || 0, sw: v.sw || 0, tw: v.tw || 0 }); else none++; }
-    note = `👫 ${Net.room} 방에 있는 ${live.length + 1}명의 순위예요.` + (none ? `\n(${none}명은 아직 기록이 오지 않았어요. 새 버전으로 들어오면 보여요)` : "");
+  if (Net.room && Net.status === "on") { // 이 방에 한 번이라도 들어온 사람 모두 (같은 이름은 가장 최근 기록 하나만, 내 이름은 지금 내 기록)
+    const live = new Set(Net.list().map(q => q.id)), best = {};
+    for (const [id, v] of Object.entries(Net.stats)) {
+      if (id === myPid || !v || typeof v.lv !== "number" || typeof v.n !== "string") continue;
+      const n = v.n.slice(0, 12); if (n === rows[0].n) continue;
+      const r = { n, lv: v.lv, qc: v.qc || 0, cn: v.cn || 0, ow: v.ow || 0, sw: v.sw || 0, tw: v.tw || 0, t: v.t || 0, on: live.has(id) };
+      if (!best[n] || r.t > best[n].t) best[n] = { ...r, on: r.on || (best[n] && best[n].on) }; else if (r.on) best[n].on = true;
+    }
+    rows.push(...Object.values(best));
+    note = `👫 ${Net.room} 방에 한 번이라도 들어온 ${rows.length}명의 순위예요. 🟢 지금 같이 있는 사람`;
   } else note = Net.room ? NET_HELP() : "같이 놀기에서 방 코드로 들어가면\n같은 방 친구들과 순위를 비교할 수 있어요!";
   const p = $("#panel"); p.classList.remove("hide");
   p.innerHTML = `<h2><div>📋 마을 게시판</div><span></span></h2><div class="ranks"></div><div class="foot"></div>`;
@@ -2728,7 +2734,9 @@ async function noticeBoard() {
     box.replaceChildren();
     for (const [k, title, fmt] of PAGES[page]) {
       const col = document.createElement("div"), h = document.createElement("h3"); h.textContent = title; col.append(h);
-      rows.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)).slice(0, 8).forEach((r, i) => { const d = document.createElement("div"); d.className = r.me ? "me" : ""; d.textContent = `${["🥇", "🥈", "🥉"][i] || `${i + 1}.`} ${r.n} · ${fmt(r[k] || 0)}`; col.append(d); });
+      const all = rows.slice().sort((a, b) => (b[k] || 0) - (a[k] || 0)), mi = all.findIndex(r => r.me), top = all.slice(0, 8).map((r, i) => [r, i]);
+      if (mi >= 8) top.push([all[mi], mi]); // 내가 8등 밖이면 맨 아래에 내 등수도
+      top.forEach(([r, i]) => { const d = document.createElement("div"); d.className = r.me ? "me" : ""; d.textContent = `${["🥇", "🥈", "🥉"][i] || `${i + 1}.`} ${r.on && Net.room ? "🟢" : ""}${r.n} · ${fmt(r[k] || 0)}`; col.append(d); });
       box.append(col);
     }
     tab.textContent = page ? "⭐ 레벨·퀴즈·돈 순위 보기" : "🎮 놀이 승리 순위 보기";

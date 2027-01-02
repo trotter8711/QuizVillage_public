@@ -6,7 +6,7 @@
 //  데이터 모양: /rooms/{방 코드}/players/{기기마다 다른 id} = { n 이름, m 장소, x, y, d 방향, w 걷는 중, lk 모습, pt 펫, j 점프 횟수, e 이모티콘,
 //                                                          c 채팅, ci 채팅 번호, tr 술래잡기 판 번호, tc 잡은 수, t 시각 }
 //              /rooms/{방 코드}/tag = { it 술래 id, s 시작 시각, d 몇 초, at 술래가 바뀐 시각 }  (같이 술래잡기)
-//              /rooms/{방 코드}/stats/{기기 id} = { n 이름, lv 레벨, qc 퀴즈 맞힌 수, cn 가진 돈, ow 오목 이긴 판, sw 썰매 1등, tw 술래잡기 1등, t 시각 }  (마을 게시판 순위)
+//              /rooms/{방 코드}/stats/{기기 id} = { n 이름, lv 레벨, qc 퀴즈 맞힌 수, cn 가진 돈, ow 오목 이긴 판, sw 썰매 1등, tw 술래잡기 1등, t 시각 }  (마을 게시판 순위. 방을 나가도 남아서, 한 번이라도 들어온 사람은 모두 순위에 나온다)
 //              /rooms/{방 코드}/match = { k 놀이(omok·sled), h 연 사람, hn 이름, g 상대, gn 이름, s 0 모이는 중·1 하는 중·2 끝, t 연 시각, st 출발 시각, seed, mv 오목 수, w 이긴 사람, j {id: 이름} 참가자, r {id: {x, y, f 도착 시각, q 그만둠}} }  (같이 오목·썰매)
 //              /rooms/{방 코드}/cards/{쪽지 id} = { n 쓴 사람, c 내용, d 카드 모양 0~3, p 기기 id, t 시각 }  (광장 트리 쪽지)
 //              /rooms/{방 코드}/letters/{편지 id} = { n 보낸 사람, c 내용, s 스티커, p 보낸 기기 id, t 시각 }  (하늘이 방 편지함)
@@ -81,7 +81,7 @@ const Net = (() => {
   function stop() {
     if (es) es.close(); es = null; clearInterval(timer); timer = null;
     if (room && base) {
-      const urls = [url("players/" + pid), url("stats/" + pid), ...(match && match.h === pid ? [url("match")] : [])], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
+      const urls = [url("players/" + pid), ...(match && match.h === pid ? [url("match")] : [])], del = () => urls.forEach(u => { try { fetch(u, { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
       del(); if (pending.size) Promise.allSettled([...pending]).then(del); // 나가는 순간 보내던 것이 늦게 도착해도 지운다
     }
     room = ""; status = "off"; tag = null; letters = {}; stats = {}; match = null; cards = {}; for (const k in players) delete players[k];
@@ -96,7 +96,7 @@ const Net = (() => {
     es.onerror = () => { status = "error"; }; // EventSource 는 저절로 다시 연결해요
     timer = setInterval(push, 200); push(true);
   }
-  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); fetch(url("stats/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
+  addEventListener("pagehide", () => { if (room) try { fetch(url("players/" + pid), { method: "DELETE", keepalive: true }).catch(() => { }); } catch (e) { } });
   addEventListener("pageshow", e => { if (e.persisted && room) push(true); });
   return {
     get ready() { return !!ONLINE_URL; }, get room() { return room; }, get status() { return status; },
